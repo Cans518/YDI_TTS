@@ -38,6 +38,7 @@ Json preferences(const UiPreferences& values)
         {"window_x", values.window_x ? Json(*values.window_x) : Json{}},
         {"window_y", values.window_y ? Json(*values.window_y) : Json{}},
         {"quick_phrases", strings(values.quick_phrases)},
+        {"quick_phrase_limit", UiPreferences::QuickPhraseLimit},
         {"recent_history", strings(values.recent_history)}
     };
 }

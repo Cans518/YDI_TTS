@@ -13,6 +13,7 @@ public:
     bool readable = true;
     bool writable = true;
     bool reject_writes = false;
+    bool defer_write = false;
     std::string error = "模拟端口被占用";
     std::string opened_port;
     ydi::SerialSettings settings;
@@ -24,6 +25,8 @@ public:
 
     bool open(std::string_view port = "COM1", const ydi::SerialSettings& requested = {}) override
     {
+        submitted_ = queued_ = 0;
+        rx_.clear();
         ++open_attempts;
         opened_port = port;
         settings = requested;
@@ -42,18 +45,27 @@ public:
     [[nodiscard]] bool can_write() const noexcept override { return writable; }
     [[nodiscard]] std::string error_message() const override { return error; }
 
-    std::ptrdiff_t write(ydi::ByteView frame) override
+    std::ptrdiff_t write(ydi::ByteView frame, WriteId id = 0) override
     {
         if (reject_writes)
             return -1;
         writes.emplace_back(frame);
+        queued_ = id;
+        if (!defer_write)
+            submit_write();
         if (on_write)
             on_write(frame);
         return accepted_bytes.value_or(static_cast<std::ptrdiff_t>(frame.size()));
     }
 
-    ydi::Bytes read_available() override { return std::exchange(rx_, {}); }
-    void buffer(ydi::ByteView bytes) { rx_.append(bytes); }
+    std::deque<ReceiveBatch> read_available() override { return std::exchange(rx_, {}); }
+    void submit_write() { submitted_ = queued_; }
+    void buffer(ydi::ByteView bytes)
+    {
+        if (rx_.empty() || rx_.back().after_write != submitted_)
+            rx_.push_back({submitted_, {}});
+        rx_.back().bytes.append(bytes);
+    }
     void feed(ydi::ByteView bytes)
     {
         buffer(bytes);
@@ -70,7 +82,9 @@ public:
 
 private:
     bool open_ = false;
-    ydi::Bytes rx_;
+    WriteId queued_ = 0;
+    WriteId submitted_ = 0;
+    std::deque<ReceiveBatch> rx_;
 };
 
 }

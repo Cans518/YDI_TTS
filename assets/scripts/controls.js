@@ -142,17 +142,21 @@ export class NoticeCarousel {
   }
 
   update(message, tone, announcement = message) {
-    if (this.message === message && this.tone === tone) return;
+    if (this.message === message && this.tone === tone && this.announcement === announcement) return;
     const ticking = tone === "busy" && this.tone === tone && announcement === this.announcement;
     this.message = message;
     this.tone = tone;
+    this.announcement = announcement;
     this.pages = this.split(message).map(text => ({ text, tone }));
     if (tone !== "busy") this.pages.push(...tips.map(text => ({ text, tone: "info" })));
     this.index = 0;
     this.paint(!ticking && Boolean(this.line.firstElementChild));
-    if (this.announcement !== announcement) {
-      this.announcement = announcement;
-      $("announce").textContent = announcement;
+    for (const [id, value] of [
+      ["announce", tone === "error" ? "" : announcement],
+      ["announce-error", tone === "error" ? announcement : ""]
+    ]) {
+      const region = $(id);
+      if (region.textContent !== value) region.textContent = value;
     }
     this.schedule();
   }
@@ -169,7 +173,9 @@ export class NoticeCarousel {
     const old = this.line.lastElementChild;
     this.footer.dataset.tone = page.tone;
     this.counter.textContent = this.pages.length > 1 ? (this.index + 1) + "/" + this.pages.length : "";
-    this.button.setAttribute("aria-label", page.text + (this.pages.length > 1 ? " · 点击翻页" : ""));
+    const label = page.tone === "busy"
+      ? this.announcement : page.text + (this.pages.length > 1 ? " · 点击翻页" : "");
+    if (this.button.getAttribute("aria-label") !== label) this.button.setAttribute("aria-label", label);
     if (!animate && old) {
       old.textContent = page.text;
       return;

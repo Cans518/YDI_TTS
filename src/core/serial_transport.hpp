@@ -3,6 +3,7 @@
 #include "core/tts_protocol.hpp"
 
 #include <cstdint>
+#include <deque>
 #include <functional>
 #include <utility>
 
@@ -24,6 +25,11 @@ class ISerialTransport {
 public:
     enum class Event { Readable, Closed, Error, Destroyed };
     using Handler = std::function<void(Event)>;
+    using WriteId = std::uint64_t;
+    struct ReceiveBatch {
+        WriteId after_write;
+        Bytes bytes;
+    };
 
     virtual ~ISerialTransport()
     {
@@ -38,9 +44,10 @@ public:
     [[nodiscard]] virtual bool can_write() const noexcept = 0;
     // Return the byte count accepted for ordered delivery, or a negative value on failure.
     // A later write failure is reported through Event::Error.
-    virtual std::ptrdiff_t write(ByteView bytes) = 0;
-    // Drain all currently buffered receive bytes.
-    virtual Bytes read_available() = 0;
+    virtual std::ptrdiff_t write(ByteView bytes, WriteId id = 0) = 0;
+    // Drain batches in order. Tag bytes at acquisition with the last write
+    // submitted to the device, or zero before the first write.
+    virtual std::deque<ReceiveBatch> read_available() = 0;
     [[nodiscard]] virtual std::string error_message() const = 0;
 
     void set_event_handler(Handler handler) { handler_ = std::move(handler); }

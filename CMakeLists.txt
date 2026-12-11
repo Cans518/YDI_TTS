@@ -18,8 +18,9 @@ function(ydi_configure_target target)
 endfunction()
 
 if(YDI_BUILD_APP)
-    if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
-        message(FATAL_ERROR "YDI_BUILD_APP requires Windows x64 and MSVC")
+    if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64"
+       OR MSVC_VERSION LESS 1944)
+        message(FATAL_ERROR "YDI_BUILD_APP requires Windows x64 and Visual Studio 2022 (MSVC 19.44 or newer)")
     endif()
     enable_language(RC)
     include(FetchContent)
@@ -52,8 +53,11 @@ if(YDI_BUILD_APP)
         GIT_TAG v8.0.5
         GIT_SHALLOW TRUE
         SYSTEM
+        EXCLUDE_FROM_ALL
     )
     FetchContent_MakeAvailable(saucer)
+    include(cmake/PatchSaucerWebView2.cmake)
+    ydi_patch_saucer_webview2("${saucer_SOURCE_DIR}/src/wv2.webview.impl.cpp")
 endif()
 
 add_subdirectory(src)

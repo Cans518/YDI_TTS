@@ -57,7 +57,18 @@
 #settings button::before { position: absolute; left: 6px; color: var(--accent); }
 #settings [role="menuitemradio"]::before { content: "○"; }
 #settings [role="menuitemradio"][aria-checked="true"]::before { content: "●"; }
-#settings [role="menuitemcheckbox"][aria-checked="true"]::before { content: "✓"; }
+#settings [role="menuitemcheckbox"] { position: relative; }
+#settings [role="menuitemcheckbox"]::before {
+  content: ""; width: 10px; height: 10px; left: 5px; top: 50%;
+  transform: translateY(-50%); border: 1px solid var(--muted); border-radius: 3px;
+}
+#settings [role="menuitemcheckbox"][aria-checked="true"]::before {
+  background: var(--soft); border-color: var(--accent);
+}
+#settings [role="menuitemcheckbox"][aria-checked="true"]::after {
+  content: ""; position: absolute; width: 5px; height: 3px; left: 7.5px; top: calc(50% - 2px);
+  border: solid var(--accent); border-width: 0 0 1.5px 1.5px; transform: rotate(-45deg);
+}
 #settings button span { float: right; color: var(--muted); }
 #settings hr { margin: 3px 4px; border: 0; border-top: 1px solid var(--border); }
 

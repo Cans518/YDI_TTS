@@ -1,5 +1,6 @@
 #pragma once
 
+#include <expected>
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -11,6 +12,8 @@ enum class Theme { Light, Dark, System };
 
 struct UiPreferences {
     static constexpr std::size_t RecentHistoryLimit = 20;
+    static constexpr std::size_t QuickPhraseLimit = 128;
+    static constexpr std::size_t QuickPhraseByteLimit = 20 * 1024;
 
     Theme theme = Theme::Light;
     bool always_on_top = false;
@@ -25,8 +28,14 @@ struct UiPreferences {
     bool operator==(const UiPreferences&) const = default;
 };
 
-// Missing, unreadable and malformed preferences all leave defaults to the caller.
-[[nodiscard]] std::optional<UiPreferences> load_preferences(const std::filesystem::path& path);
+enum class PreferencesLoadError { Missing, Corrupted };
+enum class PreferencesUpdate { Saved, Corrupted, Failed };
+
+[[nodiscard]] std::expected<UiPreferences, PreferencesLoadError> load_preferences(const std::filesystem::path& path);
+// Atomic whole-file replacement for callers that own the document.
 [[nodiscard]] bool save_preferences(const std::filesystem::path& path, const UiPreferences& values);
+// Instances merge their local changes into the current document while holding a file lock.
+[[nodiscard]] PreferencesUpdate update_preferences(const std::filesystem::path& path,
+                                                   const UiPreferences& before, const UiPreferences& after);
 
 }

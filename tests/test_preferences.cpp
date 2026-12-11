@@ -143,3 +143,70 @@ TEST(preferences, concurrent_saves_leave_one_complete_document)
     const auto last = load_preferences(scratch.file);
     CHECK(last == first || last == second);
 }
+
+TEST(preferences, first_update_creates_app_directory_and_reloads_favorite)
+{
+    Scratch scratch;
+    const auto file = scratch.dir / "Yidian" / "YDI_TTS" / "preferences.json";
+    const auto missing = load_preferences(file);
+    CHECK(!missing && missing.error() == PreferencesLoadError::Missing);
+    UiPreferences after;
+    after.quick_phrases = {"首次收藏"};
+    CHECK(update_preferences(file, {}, after) == PreferencesUpdate::Saved);
+    CHECK(load_preferences(file) == after);
+    // A file in place of the application directory prevents the first save.
+    scratch.write("blocked");
+    CHECK(update_preferences(scratch.file / "preferences.json", {}, after) == PreferencesUpdate::Failed);
+}
+
+TEST(preferences, corrupt_file_survives_window_position_update)
+{
+    Scratch scratch;
+    const std::string contents = R"({"quick_phrases":["还可恢复"])";
+    scratch.write(contents);
+    const auto loaded = load_preferences(scratch.file);
+    CHECK(!loaded && loaded.error() == PreferencesLoadError::Corrupted);
+    UiPreferences moved;
+    moved.window_x = -10;
+    moved.window_y = 200;
+    CHECK(update_preferences(scratch.file, {}, moved) == PreferencesUpdate::Corrupted);
+    CHECK(scratch.read() == contents);
+}
+
+TEST(preferences, updating_window_position_preserves_another_instances_favorite)
+{
+    Scratch scratch;
+    CHECK(save_preferences(scratch.file, {}));
+    const auto instance_a = load_preferences(scratch.file).value();
+    const auto instance_b = load_preferences(scratch.file).value();
+    auto favorite = instance_a;
+    favorite.quick_phrases = {"A 的新收藏"};
+    auto moved = instance_b;
+    moved.window_x = -500;
+    moved.window_y = 100;
+    CHECK(update_preferences(scratch.file, instance_a, favorite) == PreferencesUpdate::Saved);
+    CHECK(update_preferences(scratch.file, instance_b, moved) == PreferencesUpdate::Saved);
+    moved.quick_phrases = favorite.quick_phrases;
+    CHECK(load_preferences(scratch.file) == moved);
+}
+
+TEST(preferences, file_and_favorite_limits_protect_load_and_save)
+{
+    Scratch scratch;
+    CHECK(save_preferences(scratch.file, {}));
+    const auto initial = scratch.read();
+    UiPreferences oversized;
+    oversized.quick_phrases.resize(UiPreferences::QuickPhraseLimit + 1, "X");
+    CHECK(!save_preferences(scratch.file, oversized));
+    oversized.quick_phrases = {std::string(UiPreferences::QuickPhraseByteLimit + 1, 'X')};
+    CHECK(!save_preferences(scratch.file, oversized));
+    CHECK(scratch.read() == initial);
+    scratch.write("{\"quick_phrases\":[\"" + oversized.quick_phrases.front() + "\"]}");
+    CHECK(load_preferences(scratch.file).error() == PreferencesLoadError::Corrupted);
+    oversized.quick_phrases.assign(14, std::string(UiPreferences::QuickPhraseByteLimit, 'X'));
+    const auto oversized_phrase = scratch.read();
+    CHECK(!save_preferences(scratch.file, oversized));
+    CHECK(scratch.read() == oversized_phrase);
+    scratch.write("{}" + std::string(256 * 1024, ' '));
+    CHECK(load_preferences(scratch.file).error() == PreferencesLoadError::Corrupted);
+}

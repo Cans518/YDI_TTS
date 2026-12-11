@@ -7,14 +7,18 @@
 #include <charconv>
 #include <chrono>
 #include <fstream>
-#include <iterator>
 #include <stdexcept>
 #include <string_view>
+#include <thread>
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#else
+#include <fcntl.h>
+#include <sys/file.h>
+#include <unistd.h>
 #endif
 
 namespace ydi {
@@ -23,6 +27,14 @@ namespace {
 struct InvalidJson {};
 
 constexpr std::string_view hex_digits = "0123456789abcdef";
+constexpr std::size_t PreferencesByteLimit = 256 * 1024;
+
+bool valid_quick_phrases(const std::vector<std::string>& phrases)
+{
+    return phrases.size() <= UiPreferences::QuickPhraseLimit && std::ranges::all_of(phrases, [](const auto& text) {
+        return text.size() <= UiPreferences::QuickPhraseByteLimit;
+    });
+}
 
 void append_utf8(std::string& result, unsigned code)
 {
@@ -66,6 +78,8 @@ public:
                 result.preferred_port = string();
             } else if (key == "quick_phrases") {
                 result.quick_phrases = strings();
+                if (!valid_quick_phrases(result.quick_phrases))
+                    throw InvalidJson{};
             } else if (key == "recent_history") {
                 result.recent_history = strings(UiPreferences::RecentHistoryLimit);
             } else {
@@ -355,6 +369,58 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
 #endif
 }
 
+class PreferencesLock {
+public:
+    explicit PreferencesLock(std::filesystem::path path)
+    {
+        path += ".lock";
+        // Bound the UI wait if another instance stalls while saving.
+        for (int attempt = 0; attempt < 25; ++attempt) {
+#ifdef _WIN32
+            file_ = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+            if (file_ != INVALID_HANDLE_VALUE || GetLastError() != ERROR_SHARING_VIOLATION)
+                break;
+#else
+            file_ = open(path.c_str(), O_WRONLY | O_CREAT | O_CLOEXEC, 0600);
+            if (file_ < 0 || flock(file_, LOCK_EX | LOCK_NB) == 0)
+                break;
+            close(file_);
+            file_ = -1;
+#endif
+            std::this_thread::sleep_for(std::chrono::milliseconds(10));
+        }
+    }
+
+    PreferencesLock(const PreferencesLock&) = delete;
+    PreferencesLock& operator=(const PreferencesLock&) = delete;
+    ~PreferencesLock()
+    {
+        if (!*this)
+            return;
+#ifdef _WIN32
+        CloseHandle(file_);
+#else
+        close(file_);
+#endif
+    }
+
+    explicit operator bool() const
+    {
+#ifdef _WIN32
+        return file_ != INVALID_HANDLE_VALUE;
+#else
+        return file_ >= 0;
+#endif
+    }
+
+private:
+#ifdef _WIN32
+    HANDLE file_ = INVALID_HANDLE_VALUE;
+#else
+    int file_ = -1;
+#endif
+};
+
 }
 
 void UiPreferences::record_speech(std::string text)
@@ -367,27 +433,33 @@ void UiPreferences::record_speech(std::string text)
         recent_history.resize(RecentHistoryLimit);
 }
 
-std::optional<UiPreferences> load_preferences(const std::filesystem::path& path)
+std::expected<UiPreferences, PreferencesLoadError> load_preferences(const std::filesystem::path& path)
 {
     std::ifstream input(path, std::ios::binary);
-    if (!input)
-        return std::nullopt;
-    const std::string contents{std::istreambuf_iterator<char>(input), std::istreambuf_iterator<char>()};
-    if (input.bad() || !detail::valid_utf8(contents))
-        return std::nullopt;
+    if (!input) {
+        std::error_code error;
+        const auto status = std::filesystem::symlink_status(path, error);
+        return std::unexpected(status.type() == std::filesystem::file_type::not_found
+            ? PreferencesLoadError::Missing : PreferencesLoadError::Corrupted);
+    }
+    std::string contents(PreferencesByteLimit + 1, '\0');
+    input.read(contents.data(), static_cast<std::streamsize>(contents.size()));
+    contents.resize(static_cast<std::size_t>(input.gcount()));
+    if (!input.eof() || input.bad() || contents.size() > PreferencesByteLimit || !detail::valid_utf8(contents))
+        return std::unexpected(PreferencesLoadError::Corrupted);
     std::string_view json(contents);
     if (json.starts_with("\xef\xbb\xbf"))
         json.remove_prefix(3);
     try {
         return JsonReader(json).read();
     } catch (const InvalidJson&) {
-        return std::nullopt;
+        return std::unexpected(PreferencesLoadError::Corrupted);
     }
 }
 
 bool save_preferences(const std::filesystem::path& path, const UiPreferences& values)
 {
-    if (path.filename().empty())
+    if (path.filename().empty() || !valid_quick_phrases(values.quick_phrases))
         return false;
 
     // Reserve a unique sibling directory so concurrent saves use distinct files on the same volume.
@@ -430,7 +502,64 @@ bool save_preferences(const std::filesystem::path& path, const UiPreferences& va
         return false;
     }
     output.close();
-    return output && replace_file(temp.file, path);
+    std::error_code error;
+    return output && std::filesystem::file_size(temp.file, error) <= PreferencesByteLimit && !error
+        && replace_file(temp.file, path);
+}
+
+PreferencesUpdate update_preferences(const std::filesystem::path& path, const UiPreferences& before,
+                                     const UiPreferences& after)
+{
+    if (path.filename().empty())
+        return PreferencesUpdate::Failed;
+    std::error_code error;
+    if (!path.parent_path().empty())
+        std::filesystem::create_directories(path.parent_path(), error);
+    if (error)
+        return PreferencesUpdate::Failed;
+
+    const PreferencesLock lock(path);
+    if (!lock)
+        return PreferencesUpdate::Failed;
+    auto current = load_preferences(path);
+    if (!current && current.error() == PreferencesLoadError::Corrupted)
+        return PreferencesUpdate::Corrupted;
+    auto merged = current.value_or(UiPreferences{});
+
+    const auto merge_field = [&]<class T>(T UiPreferences::*field) {
+        if (before.*field != after.*field)
+            merged.*field = after.*field;
+    };
+    merge_field(&UiPreferences::theme);
+    merge_field(&UiPreferences::always_on_top);
+    if (before.window_x != after.window_x || before.window_y != after.window_y) {
+        merged.window_x = after.window_x;
+        merged.window_y = after.window_y;
+    }
+    merge_field(&UiPreferences::remember_preferred_port);
+    merge_field(&UiPreferences::preferred_port);
+    if (!merged.remember_preferred_port)
+        merged.preferred_port.clear();
+
+    if (before.quick_phrases != after.quick_phrases) {
+        for (const auto& text : before.quick_phrases) {
+            if (!std::ranges::contains(after.quick_phrases, text))
+                std::erase(merged.quick_phrases, text);
+        }
+        for (const auto& text : after.quick_phrases) {
+            if (!std::ranges::contains(before.quick_phrases, text) && !std::ranges::contains(merged.quick_phrases, text))
+                merged.quick_phrases.push_back(text);
+        }
+    }
+    if (after.recent_history != before.recent_history) {
+        if (after.recent_history.empty())
+            merged.recent_history.clear();
+        else
+            merged.record_speech(after.recent_history.front());
+    }
+    if (current == merged || save_preferences(path, merged))
+        return PreferencesUpdate::Saved;
+    return PreferencesUpdate::Failed;
 }
 
 }

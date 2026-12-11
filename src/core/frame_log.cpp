@@ -17,11 +17,25 @@ std::string FrameEntry::hex() const
 
 void FrameLog::record(Milliseconds time, FrameDirection direction, ByteView bytes)
 {
-    if (capacity_ == 0 || bytes.empty())
+    if (capacity_ == 0 || byte_budget_ == 0 || bytes.empty())
         return;
+    bytes = bytes.substr(0, byte_budget_);
     entries_.push_back({time, direction, Bytes(bytes)});
-    if (entries_.size() > capacity_)
+    while (entries_.size() > capacity_ || bytes_ > byte_budget_ - bytes.size()) {
+        bytes_ -= entries_.front().bytes.size();
         entries_.pop_front();
+    }
+    bytes_ += bytes.size();
+    ++revision_;
+}
+
+void FrameLog::clear()
+{
+    if (entries_.empty())
+        return;
+    entries_.clear();
+    bytes_ = 0;
+    ++revision_;
 }
 
 std::string FrameLog::copy_text() const

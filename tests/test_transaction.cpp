@@ -216,6 +216,34 @@ TEST(transaction, waiting_callback_can_cancel_and_restart)
     CHECK(f.results.size() == 2 && f.results.back().first && f.port->writes.size() == 2);
 }
 
+TEST(transaction, read_completed_before_write_submission_is_logged_without_acknowledging)
+{
+    Fixture f;
+    CHECK(f.transaction.start({{"first", "第一步"}, {"next", "第二步"}}));
+    f.port->feed("\x4f");
+    f.port->defer_write = true;
+    f.clock.advance(FrameGapMs);
+    CHECK(f.port->writes == std::vector<Bytes>{"first", "next"});
+
+    // The old overlapped read completes while the next write is queued.
+    f.port->feed("\x4f");
+    CHECK(f.log.entries().back().direction == FrameDirection::Rx);
+    CHECK(f.log.entries().back().bytes == "\x4f");
+    f.clock.advance(FrameGapMs);
+    CHECK(f.results.empty() && f.transaction.busy());
+
+    // The worker can also submit the new write before the UI drains the old batch.
+    f.port->buffer("\x4f");
+    f.port->submit_write();
+    f.port->capture_handler()(ISerialTransport::Event::Readable);
+    f.clock.advance(FrameGapMs);
+    CHECK(f.results.empty() && f.transaction.busy());
+
+    f.port->feed("\x4f");
+    f.clock.advance(FrameGapMs);
+    CHECK(f.results.size() == 1 && f.results.back().first);
+}
+
 TEST(transaction, progress_and_finish_callbacks_can_restart)
 {
     Fixture f;
@@ -276,6 +304,27 @@ TEST(transaction, frame_log_capacity_and_clear)
     CHECK(log.copy_text() == "2 ms RX 00 FE\n3 ms TX 01\n");
     log.clear();
     CHECK(log.entries().empty());
+}
+
+TEST(transaction, frame_log_enforces_byte_budget_and_tracks_mutations)
+{
+    FrameLog log(128, 5);
+    const auto empty = log.revision();
+    log.record(0, FrameDirection::Rx, {});
+    CHECK(log.revision() == empty);
+    log.record(1, FrameDirection::Tx, "12");
+    const auto first = log.revision();
+    log.record(2, FrameDirection::Rx, "3456");
+    CHECK(first > empty && log.revision() > first);
+    CHECK(log.entries().size() == 1 && log.entries().front().bytes == "3456");
+    log.record(3, FrameDirection::Rx, "ABCDEFG");
+    CHECK(log.entries().size() == 1 && log.entries().front().bytes == "ABCDE");
+    const auto full = log.revision();
+    log.clear();
+    CHECK(log.entries().empty() && log.revision() > full);
+    const auto cleared = log.revision();
+    log.clear();
+    CHECK(log.revision() == cleared);
 }
 
 TEST(pacing, real_time_gap_after_each_ack_including_final_ack)

@@ -10,6 +10,8 @@
 namespace ydi::win32 {
 namespace {
 
+constexpr std::size_t ReceiveLimit = 64 * 1024;
+
 DWORD configure(HANDLE handle, const SerialSettings& settings)
 {
     DCB dcb{};
@@ -49,14 +51,20 @@ DWORD complete(HANDLE handle, HANDLE stop, OVERLAPPED& io, DWORD& size, BOOL don
 }
 
 struct SerialPort::Connection {
+    struct WriteRequest {
+        WriteId id;
+        Bytes bytes;
+    };
+
     detail::UniqueHandle handle;
     detail::UniqueHandle stop{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     detail::UniqueHandle io{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
     std::uint64_t generation = 0;
     std::thread worker;
     std::mutex mutex;
-    std::deque<Bytes> writes;
-    Bytes received;
+    std::deque<WriteRequest> writes;
+    std::deque<ReceiveBatch> received;
+    std::size_t received_bytes = 0;
     bool readable_pending = false;
     std::atomic<bool> failed = false;
 };
@@ -138,7 +146,7 @@ bool SerialPort::is_open() const noexcept
     return connection_ != nullptr;
 }
 
-std::ptrdiff_t SerialPort::write(ByteView bytes)
+std::ptrdiff_t SerialPort::write(ByteView bytes, WriteId id)
 {
     if (!connection_ || connection_->failed) {
         if (error_.empty())
@@ -151,16 +159,17 @@ std::ptrdiff_t SerialPort::write(ByteView bytes)
     }
     if (!bytes.empty()) {
         const std::scoped_lock lock(connection_->mutex);
-        connection_->writes.emplace_back(bytes);
+        connection_->writes.push_back({id, Bytes(bytes)});
     }
     return static_cast<std::ptrdiff_t>(bytes.size());
 }
 
-Bytes SerialPort::read_available()
+std::deque<ISerialTransport::ReceiveBatch> SerialPort::read_available()
 {
     if (!connection_)
         return {};
     const std::scoped_lock lock(connection_->mutex);
+    connection_->received_bytes = 0;
     return std::exchange(connection_->received, {});
 }
 
@@ -175,6 +184,10 @@ void SerialPort::post_event(Event event, std::uint64_t generation)
 
 void SerialPort::fail(DWORD code)
 {
+    if (code == ERROR_BUFFER_OVERFLOW) {
+        error_ = "串口接收缓冲区溢出（64 KiB），请重新连接。";
+        return;
+    }
     wchar_t message[512]{};
     const auto count = FormatMessageW(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
                                       nullptr, code, 0, message, 512, nullptr);
@@ -194,9 +207,10 @@ void SerialPort::run(Connection& connection)
     const auto life = std::weak_ptr(generation_);
     char buffer[4096];
     DWORD code = ERROR_SUCCESS;
+    WriteId last_write = 0;
 
     while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
-        Bytes outgoing;
+        Connection::WriteRequest outgoing{};
         {
             const std::scoped_lock lock(connection.mutex);
             if (!connection.writes.empty()) {
@@ -209,22 +223,38 @@ void SerialPort::run(Connection& connection)
         io.hEvent = connection.io.get();
         ResetEvent(io.hEvent);
         DWORD size = 0;
-        const auto writing = !outgoing.empty();
-        const auto done = writing ? WriteFile(handle, outgoing.data(), static_cast<DWORD>(outgoing.size()), &size, &io)
+        const auto writing = !outgoing.bytes.empty();
+        // The previous overlapped read has retired. Clear any remaining driver RX
+        // at submission time; already acquired batches retain their old write ID.
+        if (writing && !PurgeComm(handle, PURGE_RXCLEAR)) {
+            code = GetLastError();
+            break;
+        }
+        const auto done = writing ? WriteFile(handle, outgoing.bytes.data(), static_cast<DWORD>(outgoing.bytes.size()), &size, &io)
                                   : ReadFile(handle, buffer, sizeof(buffer), &size, &io);
         code = complete(handle, stop, io, size, done);
         if (code != ERROR_SUCCESS)
             break;
         if (writing) {
-            if (size != outgoing.size()) {
+            if (size != outgoing.bytes.size()) {
                 code = ERROR_WRITE_FAULT;
                 break;
             }
+            last_write = outgoing.id;
         } else if (size) {
             bool post = false;
             {
                 const std::scoped_lock lock(connection.mutex);
-                connection.received.append(buffer, size);
+                if (size > ReceiveLimit - connection.received_bytes) {
+                    connection.failed = true;
+                    connection.received.clear();
+                    code = ERROR_BUFFER_OVERFLOW;
+                    break;
+                }
+                if (connection.received.empty() || connection.received.back().after_write != last_write)
+                    connection.received.push_back({last_write, {}});
+                connection.received.back().bytes.append(buffer, size);
+                connection.received_bytes += size;
                 post = !std::exchange(connection.readable_pending, true);
             }
             if (post) {

@@ -26,13 +26,14 @@
 
 应用采用 C++23 和 Saucer v8.0.5。核心库负责协议、事务与状态，Win32 层负责串口和窗口，Saucer 将宿主 RPC 接到 WebView2 的原生 HTML、CSS 和 ES Modules。界面资源通过 `saucer_embed` 编译进 EXE，构建前端无需 Node。运行环境需要 Microsoft Edge WebView2 Runtime。 [WebView2 运行环境](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
 
-在 Visual Studio 2022 x64 Developer PowerShell 中使用 CMake 3.28.1 和 Ninja 1.11.1 执行以下命令。
+在 Visual Studio 2022 x64 Developer PowerShell 中使用 MSVC 19.44 或更新版本、CMake 3.28.1 和 Ninja 1.11.1 执行以下命令。
 
 ```powershell
 cmake -S . -B build/app -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DYDI_BUILD_APP=ON -DYDI_BUILD_TESTING=ON
 cmake --build build/app
 ctest --test-dir build/app --output-on-failure -V
-(Start-Process -FilePath build/app/src/YDI_TTS.exe -ArgumentList '--smoke-test' -Wait -PassThru).ExitCode
+cmake --install build/app --prefix build/dist
+(Start-Process -FilePath build/dist/YDI_TTS.exe -WorkingDirectory build/dist -ArgumentList '--smoke-test' -Wait -PassThru).ExitCode
 ```
 
 ## 演示与 PNG 截图
@@ -48,3 +49,5 @@ ctest --test-dir build/app --output-on-failure -V
 ## 许可
 
 项目采用 GPL-3.0-only。字体、品牌图标与依赖的许可归属见 [第三方声明](resources/licenses/THIRD_PARTY.md)。
+
+发布时使用完整的 `build/dist` 目录，并按 GPLv3 提供与该二进制对应的源码及构建脚本。安装目录包含程序、GPLv3 全文及 `licenses/` 中的第三方许可和声明。

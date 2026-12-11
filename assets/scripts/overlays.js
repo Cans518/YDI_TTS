@@ -113,6 +113,7 @@ export function closeDrawer() {
   shade.classList.remove("open");
   workspace.inert = false;
   drawerAnchor?.focus({ preventScroll: true });
+  if (document.activeElement !== drawerAnchor) $("text").focus({ preventScroll: true });
   drawer = drawerAnchor = undefined;
   return true;
 }

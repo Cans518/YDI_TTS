@@ -67,6 +67,7 @@ private:
     std::uint64_t generation_ = 0;
     std::uint64_t connection_generation_ = 0;
     std::uint64_t receive_generation_ = 0;
+    ISerialTransport::WriteId write_id_ = 0;
     std::uint64_t timer_generation_ = 0;
 };
 

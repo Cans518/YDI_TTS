@@ -309,7 +309,9 @@ void TtsController::set_preferences(UiPreferences preferences)
 
 bool TtsController::add_quick_phrase(std::string text)
 {
-    if (!encode_text(text).valid() || std::ranges::find(state_.preferences.quick_phrases, text)
+    if (state_.preferences.quick_phrases.size() >= UiPreferences::QuickPhraseLimit
+        || text.size() > UiPreferences::QuickPhraseByteLimit
+        || !encode_text(text).valid() || std::ranges::find(state_.preferences.quick_phrases, text)
             != state_.preferences.quick_phrases.end())
         return false;
     state_.preferences.quick_phrases.push_back(std::move(text));

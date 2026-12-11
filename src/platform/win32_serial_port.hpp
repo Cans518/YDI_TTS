@@ -17,8 +17,8 @@ public:
     bool is_open() const noexcept override;
     bool can_read() const noexcept override { return is_open(); }
     bool can_write() const noexcept override { return is_open(); }
-    std::ptrdiff_t write(ByteView bytes) override;
-    Bytes read_available() override;
+    std::ptrdiff_t write(ByteView bytes, WriteId id = 0) override;
+    std::deque<ReceiveBatch> read_available() override;
     std::string error_message() const override { return error_; }
 
 private:

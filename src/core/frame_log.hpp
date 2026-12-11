@@ -18,14 +18,19 @@ struct FrameEntry {
 
 class FrameLog {
 public:
-    explicit FrameLog(std::size_t capacity = 128) : capacity_(capacity) {}
+    explicit FrameLog(std::size_t capacity = 128, std::size_t byte_budget = 64 * 1024)
+        : capacity_(capacity), byte_budget_(byte_budget) {}
     void record(Milliseconds time, FrameDirection direction, ByteView bytes);
-    void clear() { entries_.clear(); }
+    void clear();
+    [[nodiscard]] std::uint64_t revision() const { return revision_; }
     [[nodiscard]] const std::deque<FrameEntry>& entries() const { return entries_; }
     [[nodiscard]] std::string copy_text() const;
 
 private:
     std::size_t capacity_;
+    std::size_t byte_budget_;
+    std::size_t bytes_ = 0;
+    std::uint64_t revision_ = 0;
     std::deque<FrameEntry> entries_;
 };
 

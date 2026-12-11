@@ -116,7 +116,9 @@ function renderLevel(name) {
 }
 
 function renderNotice() {
-  if (state.speech_wait) {
+  if (state.preferences_error) {
+    notice.update(state.preferences_error, "error");
+  } else if (state.speech_wait) {
     const { budget_ms, elapsed_ms } = state.speech_wait;
     notice.update("等待确认 · " + Math.floor(elapsed_ms / 1000) + " / " + Math.ceil(budget_ms / 1000) + " 秒",
       "busy", "等待模块确认");
@@ -231,9 +233,9 @@ function openFrames(anchor) {
 
 const phraseGroups = new Map();
 function renderPhrases() {
-  const { quick_phrases, recent_history } = state.preferences;
+  const { quick_phrases, quick_phrase_limit, recent_history } = state.preferences;
   $("add-phrase").disabled = !input.value.trim() || quick_phrases.includes(input.value)
-    || (state.text === input.value && state.text_error !== "none");
+    || quick_phrases.length >= quick_phrase_limit || (state.text === input.value && state.text_error !== "none");
   $("clear-history").disabled = !recent_history.length;
   for (const [id, texts, empty] of [
     ["favorites", quick_phrases, "暂无收藏短语"], ["history", recent_history, "暂无播报历史"]
@@ -402,7 +404,7 @@ function verifyLayout() {
 }
 
 async function smoke() {
-  if (!Array.isArray((await rpc.get_frame_log()).entries) || state.app.version !== "1.2.1"
+  if (!Array.isArray((await rpc.get_frame_log()).entries) || !/^\d+\.\d+\.\d+$/.test(state.app.version)
       || state.voices.length !== 8 || state.confirmed.volume !== 2 || state.confirmed.speed !== 6
       || state.confirmed.pitch !== 9 || state.confirmed.voice_id !== 56
       || await rpc.open_external_url("file:///C:/Windows")) throw new Error("初始状态验证失败");
@@ -419,6 +421,18 @@ async function smoke() {
   renderText();
   notice.update("返回配置失败，检查连接。".repeat(18), "error");
   if (notice.pages.length <= 5) throw new Error("长提示未分页");
+  if ($("announce-error").getAttribute("aria-live") !== "assertive"
+      || !$("announce-error").textContent || $("announce").textContent) throw new Error("错误公告优先级错误");
+  notice.update("等待确认 · 0 / 6 秒", "busy", "等待模块确认");
+  const announcements = new MutationObserver(() => {});
+  announcements.observe(notice.button, { attributes: true, attributeFilter: ["aria-label"] });
+  announcements.observe($("announce"), { childList: true });
+  notice.update("等待确认 · 1 / 6 秒", "busy", "等待模块确认");
+  const tickChanges = announcements.takeRecords();
+  announcements.disconnect();
+  if ($("announce").getAttribute("aria-live") !== "polite" || $("announce").textContent !== "等待模块确认"
+      || $("announce-error").textContent || notice.button.getAttribute("aria-label") !== "等待模块确认"
+      || tickChanges.length) throw new Error("等待公告重复更新");
   verifyLayout();
   topMenu(499, 249);
   const menu = $("settings").getBoundingClientRect();
@@ -435,6 +449,11 @@ async function smoke() {
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   if (document.activeElement !== $("sound") || $("workspace").inert) throw new Error("抽屉关闭后焦点未归还");
   render(state);
+  $("sound").disabled = false;
+  openSound();
+  render(state); // While disconnected the sound anchor becomes disabled.
+  closeDrawer();
+  if (document.activeElement !== input || $("workspace").inert) throw new Error("抽屉锚点禁用后焦点未回到文本框");
 }
 
 async function launch() {
@@ -456,7 +475,7 @@ async function launch() {
   if (demo === "frame-drawer") openFrames($("topbar"));
   if (demo === "context-menu") topMenu(334, 26);
   if (initial.app.smoke_test) await smoke();
-  verifyLayout();
+  if (initial.app.verify_layout) verifyLayout();
   await rpc.ui_ready();
 }
 

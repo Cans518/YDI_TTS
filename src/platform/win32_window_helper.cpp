@@ -88,8 +88,7 @@ std::filesystem::path default_preferences_path()
     return std::filesystem::path(folder.get()) / L"Yidian/YDI_TTS/preferences.json";
 }
 
-WindowHelper::WindowHelper(HWND window, std::function<void()> devices_changed)
-    : window_(window), devices_changed_(std::move(devices_changed)), dpi_(GetDpiForWindow(window))
+WindowHelper::WindowHelper(HWND window) : window_(window), dpi_(GetDpiForWindow(window))
 {
     if (!SetWindowSubclass(window_, window_proc, SubclassId, reinterpret_cast<DWORD_PTR>(this)))
         throw std::runtime_error("SetWindowSubclass failed");
@@ -119,6 +118,11 @@ WindowHelper::~WindowHelper()
     if (devices_)
         UnregisterDeviceNotification(devices_);
     RemoveWindowSubclass(window_, window_proc, SubclassId);
+}
+
+void WindowHelper::set_device_changed(std::function<void()> callback)
+{
+    devices_changed_ = std::move(callback);
 }
 
 std::optional<WindowPosition> WindowHelper::position() const

@@ -27,7 +27,7 @@ public:
     static constexpr int Width = 500;
     static constexpr int Height = 250;
 
-    WindowHelper(HWND window, std::function<void()> devices_changed);
+    explicit WindowHelper(HWND window);
     ~WindowHelper();
     WindowHelper(const WindowHelper&) = delete;
     WindowHelper& operator=(const WindowHelper&) = delete;
@@ -35,6 +35,7 @@ public:
     [[nodiscard]] std::optional<WindowPosition> position() const;
     void restore_position(WindowPosition requested);
     void set_always_on_top(bool enabled);
+    void set_device_changed(std::function<void()> callback);
     void minimize();
 
 private:

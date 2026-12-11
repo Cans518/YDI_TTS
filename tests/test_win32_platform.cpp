@@ -5,6 +5,7 @@
 #include "support/test.hpp"
 
 #include <algorithm>
+#include <dbt.h>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -78,6 +79,23 @@ TEST(platform, scheduler_posts_once_and_can_cancel_a_queued_callback)
     CHECK(scheduler.now_ms() >= started + 20);
     delivered();
     delivered();
+    CHECK(calls == 1);
+}
+
+TEST(platform, device_changes_are_delivered_only_while_callback_is_bound)
+{
+    const auto hwnd = CreateWindowExW(0, L"STATIC", L"Device change test", WS_OVERLAPPEDWINDOW,
+                                     0, 0, 500, 250, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    CHECK(hwnd);
+    const std::unique_ptr<std::remove_pointer_t<HWND>, decltype(&DestroyWindow)> window(hwnd, DestroyWindow);
+    win32::WindowHelper helper(window.get());
+    int calls = 0;
+    SendMessageW(hwnd, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);
+    helper.set_device_changed([&] { ++calls; });
+    SendMessageW(hwnd, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);
+    CHECK(calls == 1);
+    helper.set_device_changed({});
+    SendMessageW(hwnd, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);
     CHECK(calls == 1);
 }
 

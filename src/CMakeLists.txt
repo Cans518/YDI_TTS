@@ -31,8 +31,9 @@ if(YDI_BUILD_APP)
     target_include_directories(YDI_TTS PRIVATE "${PROJECT_SOURCE_DIR}/resources")
     # Saucer's public native() header includes WebView2.h from its private NuGet target.
     get_target_property(saucer_build_dir saucer BINARY_DIR)
+    set(webview2_sdk "${saucer_build_dir}/nuget/packages/Microsoft.Web.WebView2.${saucer_webview2_version}")
     target_include_directories(YDI_TTS SYSTEM PRIVATE
-        "${saucer_build_dir}/nuget/packages/Microsoft.Web.WebView2.${saucer_webview2_version}/build/native/include")
+        "${webview2_sdk}/build/native/include")
     target_compile_definitions(YDI_TTS PRIVATE YDI_VERSION="${PROJECT_VERSION}")
     file(GLOB_RECURSE ydi_assets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ydi_assets})
@@ -43,4 +44,23 @@ if(YDI_BUILD_APP)
     target_link_libraries(saucer_embedded PRIVATE saucer::saucer)
     target_link_libraries(YDI_TTS PRIVATE ydi_win32 saucer::saucer saucer::embedded shlwapi)
     ydi_configure_target(YDI_TTS)
+
+    install(TARGETS YDI_TTS RUNTIME DESTINATION .)
+    install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION .)
+    install(FILES
+        "${PROJECT_SOURCE_DIR}/resources/licenses/THIRD_PARTY.md"
+        "${PROJECT_SOURCE_DIR}/resources/licenses/font-OFL.txt"
+        "${PROJECT_SOURCE_DIR}/resources/licenses/remixicon-LICENSE.txt"
+        DESTINATION licenses)
+    get_target_property(saucer_source_dir saucer SOURCE_DIR)
+    install(FILES "${saucer_source_dir}/LICENSE" DESTINATION licenses RENAME saucer-LICENSE.txt)
+    foreach(dependency IN ITEMS glaze lockpp flagpp rebind ereignis polo saucer-fill saucer-embed coco)
+        set(license_file LICENSE)
+        if(dependency STREQUAL "coco")
+            set(license_file LICENSE.md)
+        endif()
+        install(FILES "${CPM_PACKAGE_${dependency}_SOURCE_DIR}/${license_file}"
+            DESTINATION licenses RENAME "${dependency}-LICENSE.txt")
+    endforeach()
+    install(FILES "${webview2_sdk}/LICENSE.txt" "${webview2_sdk}/NOTICE.txt" DESTINATION licenses/WebView2)
 endif()

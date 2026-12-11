@@ -42,10 +42,10 @@ public:
     bool is_open() const noexcept override { return open_; }
     bool can_read() const noexcept override { return open_; }
     bool can_write() const noexcept override { return open_; }
-    Bytes read_available() override { return std::exchange(received_, {}); }
+    std::deque<ReceiveBatch> read_available() override { return std::exchange(received_, {}); }
     std::string error_message() const override { return "演示端口未连接"; }
 
-    std::ptrdiff_t write(ByteView frame) override
+    std::ptrdiff_t write(ByteView frame, WriteId id) override
     {
         if (!open_)
             return -1;
@@ -55,8 +55,8 @@ public:
         const bool speech = frame.size() > 5 && frame[3] == '\x01' && frame[5] != '[';
         const auto delay = wait_ && speech ? 12000 : 15;
         scheduler_.cancel(reply_);
-        reply_ = scheduler_.schedule_after(delay, [this, reply = std::move(reply), handler = event_handler()] {
-            received_ += reply;
+        reply_ = scheduler_.schedule_after(delay, [this, id, reply = std::move(reply), handler = event_handler()] {
+            received_.push_back({id, reply});
             if (handler)
                 handler(Event::Readable);
         });
@@ -70,7 +70,7 @@ private:
     bool wait_;
     bool open_ = false;
     IScheduler::Ticket reply_ = 0;
-    Bytes received_;
+    std::deque<ReceiveBatch> received_;
 };
 
 template<class T>
@@ -81,11 +81,23 @@ T require(saucer::result<T> result)
     return std::move(*result);
 }
 
-UiPreferences initial_preferences(const std::filesystem::path& path, std::string_view demo)
+constexpr auto CorruptPreferences = "偏好文件损坏或不可读取，已保留原文件。";
+constexpr auto UnsavedPreferences = "无法保存偏好，请检查收藏容量、应用数据目录权限或磁盘空间。";
+
+UiPreferences initial_preferences(const std::filesystem::path& path, std::string_view demo, std::string& error)
 {
-    auto values = path.empty() ? UiPreferences{} : load_preferences(path).value_or(UiPreferences{});
+    UiPreferences values;
+    if (!path.empty()) {
+        auto loaded = load_preferences(path);
+        if (loaded)
+            values = std::move(*loaded);
+        else if (loaded.error() == PreferencesLoadError::Corrupted)
+            error = CorruptPreferences;
+    }
     if (demo.starts_with("dark-"))
         values.theme = Theme::Dark;
+    if (demo == "context-menu")
+        values.remember_preferred_port = true;
     return values;
 }
 
@@ -121,7 +133,8 @@ public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
           preferences_path_(demo_mode() ? std::filesystem::path{} : win32::default_preferences_path()),
-          saved_preferences_(initial_preferences(preferences_path_, options_.demo_state)),
+          observed_preferences_(initial_preferences(preferences_path_, options_.demo_state, preferences_error_)),
+          saved_preferences_(observed_preferences_),
           dispatch_([this, life = std::weak_ptr(lifetime_)](IScheduler::Task task) {
               app_.post([this, life, task = std::move(task)] {
                   if (life.expired())
@@ -137,7 +150,7 @@ public:
               : std::make_shared<win32::SerialPort>(dispatch_)),
           controller_(transport_, scheduler_, saved_preferences_),
           window_(require(saucer::window::create(std::addressof(app)))),
-          native_(configure_window(), [this] { queue_port_refresh(); }),
+          native_(configure_window()),
           view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !demo_mode(),
               .browser_flags = {"--disable-background-networking"}})))
     {
@@ -186,10 +199,12 @@ public:
             exit_code_ = 1;
             window_->close();
         });
+        native_.set_device_changed([this] { queue_port_refresh(); });
     }
 
     ~Host()
     {
+        native_.set_device_changed({});
         lifetime_.reset();
     }
 
@@ -225,22 +240,47 @@ private:
 
     Json snapshot() const
     {
-        return serialize_state(controller_.snapshot(), dark_, options_.demo_state, options_.smoke_test, clock_offset_);
+        auto state = serialize_state(controller_.snapshot(), dark_, options_.demo_state, options_.smoke_test, clock_offset_);
+        state["app"]["verify_layout"] = options_.smoke_test || !options_.screenshot.empty();
+        state["preferences_error"] = preferences_error_;
+        return state;
+    }
+
+    const char* update_saved_preferences(const UiPreferences& before, const UiPreferences& after)
+    {
+        switch (update_preferences(preferences_path_, before, after)) {
+        case PreferencesUpdate::Saved: return "";
+        case PreferencesUpdate::Corrupted: return CorruptPreferences;
+        case PreferencesUpdate::Failed: return UnsavedPreferences;
+        }
+        return UnsavedPreferences;
     }
 
     void persist(const UiPreferences& values)
     {
-        if (!preferences_path_.empty() && values != saved_preferences_ && save_preferences(preferences_path_, values))
+        if (values == observed_preferences_ || demo_mode())
+            return;
+        observed_preferences_ = values;
+        preferences_error_ = update_saved_preferences(saved_preferences_, values);
+        if (preferences_error_.empty())
             saved_preferences_ = values;
     }
 
     void persist_position()
     {
+        if (demo_mode())
+            return;
         if (const auto pos = native_.position()) {
-            auto values = controller_.snapshot().preferences;
+            const auto& before = saved_preferences_;
+            auto values = before;
             values.window_x = pos->x;
             values.window_y = pos->y;
-            persist(values);
+            if (values == before)
+                return;
+            const std::string_view error = update_saved_preferences(before, values);
+            if (!error.empty() && error != preferences_error_)
+                MessageBoxW(window_->native().hwnd, win32::detail::widen(error).c_str(), L"长风 TTS",
+                            MB_OK | MB_ICONWARNING);
         }
     }
 
@@ -290,10 +330,9 @@ private:
     void push_frames()
     {
         const auto& log = controller_.frame_log();
-        auto text = log.copy_text();
-        if (text == last_frames_)
+        if (log.revision() == last_frame_revision_)
             return;
-        last_frames_ = std::move(text);
+        last_frame_revision_ = log.revision();
         view_.execute("window.__YDI_ON_FRAMES__?.({})", serialize_frames(log));
     }
 
@@ -462,14 +501,14 @@ private:
             controller_.set_preferences(std::move(values));
         });
         view_.expose("add_quick_phrase", [this](std::string text) {
-            return controller_.add_quick_phrase(std::move(text));
+            return controller_.add_quick_phrase(std::move(text)) && preferences_error_.empty();
         });
         view_.expose("remove_quick_phrase", [this](const std::string& text) {
             auto values = controller_.snapshot().preferences;
             if (!std::erase(values.quick_phrases, text))
                 return false;
             controller_.set_preferences(std::move(values));
-            return true;
+            return preferences_error_.empty();
         });
         view_.expose("clear_recent_history", [this] { controller_.clear_recent_history(); });
         view_.expose("get_frame_log", [this] { return serialize_frames(controller_.frame_log()); });
@@ -485,6 +524,8 @@ private:
     const HostOptions& options_;
     int& exit_code_;
     std::filesystem::path preferences_path_;
+    std::string preferences_error_;
+    UiPreferences observed_preferences_;
     UiPreferences saved_preferences_;
     std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
     UiDispatcher dispatch_;
@@ -503,7 +544,7 @@ private:
     bool dark_ = false;
     bool refresh_queued_ = false;
     bool state_push_queued_ = false;
-    std::string last_frames_;
+    std::uint64_t last_frame_revision_ = 0;
 };
 
 }

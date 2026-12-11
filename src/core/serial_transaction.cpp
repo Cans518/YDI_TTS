@@ -96,7 +96,7 @@ void SerialTransaction::write_next()
     last_activity_ms_ = scheduler_.now_ms();
     if (log_)
         log_->record(*last_activity_ms_, FrameDirection::Tx, step.frame);
-    const auto written = transport->write(step.frame);
+    const auto written = transport->write(step.frame, ++write_id_);
     if (generation_ != generation)
         return;
     if (written != static_cast<std::ptrdiff_t>(step.frame.size())) {
@@ -135,14 +135,12 @@ void SerialTransaction::on_event(ISerialTransport::Event event)
 
     if (!transport)
         return;
-    const auto generation = generation_;
-    auto incoming = transport->read_available();
-    if (log_)
-        log_->record(scheduler_.now_ms(), FrameDirection::Rx, incoming);
-    if (generation != generation_)
-        return;
-    if (phase_ == Phase::Writing || phase_ == Phase::Waiting)
-        received_ += incoming;
+    for (const auto& batch : transport->read_available()) {
+        if (log_)
+            log_->record(scheduler_.now_ms(), FrameDirection::Rx, batch.bytes);
+        if (batch.after_write == write_id_ && (phase_ == Phase::Writing || phase_ == Phase::Waiting))
+            received_ += batch.bytes;
+    }
     if (phase_ == Phase::Waiting)
         consume_reply();
 }
