@@ -1,0 +1,13 @@
+build/
+out/
+.vs/
+.vscode/
+*.user
+*.suo
+*.pdb
+*.ilk
+*.obj
+*.tlog
+*.log
+CMakeUserPresets.json
+.cache/

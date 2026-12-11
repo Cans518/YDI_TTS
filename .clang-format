@@ -1,0 +1,10 @@
+BasedOnStyle: WebKit
+Standard: c++23
+ColumnLimit: 120
+IndentWidth: 4
+AccessModifierOffset: -4
+PointerAlignment: Right
+BreakBeforeBraces: Allman
+AllowShortFunctionsOnASingleLine: Inline
+NamespaceIndentation: None
+SortIncludes: CaseSensitive
