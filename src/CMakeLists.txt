@@ -41,6 +41,10 @@ if(YDI_BUILD_APP)
     ydi_configure_target(YDI_TTS)
 
     install(TARGETS YDI_TTS RUNTIME DESTINATION .)
+    set(webview2_loader "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/WebView2Loader.dll")
+    if(EXISTS "${webview2_loader}")
+        install(FILES "${webview2_loader}" DESTINATION .)
+    endif()
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION .)
     install(FILES
         "${PROJECT_SOURCE_DIR}/resources/licenses/THIRD_PARTY.md"

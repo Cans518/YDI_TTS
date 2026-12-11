@@ -3,6 +3,7 @@ option(YDI_BUILD_APP "Build Saucer desktop app" ON)
 option(YDI_BUILD_TESTING "Build unit/workflow tests" ON)
 
 if(YDI_BUILD_APP)
+    set(VCPKG_HOST_TRIPLET x64-windows CACHE STRING "vcpkg host triplet")
     set(VCPKG_TARGET_TRIPLET x64-windows-static-md CACHE STRING "vcpkg target triplet")
     # Keep vcpkg's writable directories under the project build directory.
     list(APPEND VCPKG_INSTALL_OPTIONS
