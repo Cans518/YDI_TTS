@@ -2,13 +2,13 @@
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
 import Hint from './Hint.vue'
 
-defineProps({ label: String, value: Number, badge: String, tone: String, disabled: Boolean })
+defineProps({ label: String, value: Number, badge: String, tone: String, disabled: Boolean, showEndpoints: Boolean })
 const emit = defineEmits(['change', 'apply'])
 const badges = { applied: '已设置', read: '已读取', none: '设置' }
 </script>
 
 <template>
-  <div class="level-row grid items-center gap-2.5" :class="{ 'with-apply': badge }">
+  <div class="level-row grid items-center gap-2.5" :class="{ 'with-apply': badge, 'with-endpoints': showEndpoints }">
     <span>{{ label }}</span>
     <SliderRoot class="level-slider" :model-value="[value + 1]" :min="1" :max="5" :step="1"
       :disabled="disabled" thumb-alignment="overflow" @update:model-value="emit('change', $event[0] - 1)">
@@ -24,7 +24,10 @@ const badges = { applied: '已设置', read: '已读取', none: '设置' }
         </SliderThumb>
       </Hint>
     </SliderRoot>
-    <output>{{ value + 1 }} / 5</output>
+    <div v-if="showEndpoints" class="level-endpoints flex justify-between" aria-hidden="true">
+      <span>低</span><span>高</span>
+    </div>
+    <output v-else>{{ value + 1 }} / 5</output>
     <button v-if="badge" class="tone" :class="tone" :disabled="disabled" @click="emit('apply')">
       {{ badges[badge] }}
     </button>
