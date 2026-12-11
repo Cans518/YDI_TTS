@@ -160,12 +160,12 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .connection[data-connected="true"] i { background: currentColor; }
 
 #panel {
-  --command-width: 82px;
+  --command-width: 84px;
   display: grid;
-  grid-template-rows: 29px 55px 28px 28px;
+  grid-template-rows: 32px 58px 32px 32px;
   align-content: space-between;
   min-width: 0;
-  padding: 8px 10px;
+  padding: 6px 10px;
   border: 1px solid var(--outline);
   border-radius: 14px;
   background: var(--card);
@@ -173,7 +173,7 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
   box-shadow: inset 0 1px 0 var(--outline), 0 3px 12px var(--shadow);
 }
 .serial-row { grid-template-columns: 32px minmax(0, 1fr) 28px var(--command-width); }
-.serial-row .tone { height: 27px; }
+.serial-row .tone { height: 32px; }
 #refresh { width: 28px; height: 28px; border-radius: 50%; }
 .select-trigger {
   width: 100%;
@@ -188,12 +188,14 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .select-trigger:disabled { color: var(--muted); background: var(--disabled); }
 .select-trigger > :first-child { min-width: 0; }
 
-.composer { grid-template-columns: minmax(0, 1fr) var(--command-width); }
 .text-well {
   position: relative;
   display: grid;
-  grid-template-rows: minmax(0, 1fr) 24px;
-  padding: 3px 7px 4px 9px;
+  height: 100%;
+  grid-template: minmax(0, 1fr) 22px / minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: 6px;
+  padding: 3px 8px 5px 10px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--field);
@@ -202,9 +204,18 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 }
 .text-well:focus-within { border-color: var(--accent); }
 .text-well.invalid { border-color: var(--invalid-border); }
-#text { width: 100%; min-width: 0; outline: 0; line-height: 19px; user-select: text; }
+#text {
+  grid-area: 1 / 1 / 2 / -1;
+  align-self: stretch;
+  width: 100%;
+  min-width: 0;
+  outline: 0;
+  line-height: 19px;
+  user-select: text;
+}
 #text::placeholder { color: var(--muted); }
-.composer-tools { border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
+.composer-status { grid-area: 2 / 1; }
+.composer-tools { grid-area: 2 / 2; gap: 3px; }
 .composer-button { width: 22px; height: 20px; color: var(--muted); border-radius: 5px; }
 .composer-button:not(:disabled):hover { background: var(--soft); }
 .composer-button:disabled { opacity: .45; }
@@ -212,19 +223,24 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .voice-badge:disabled { opacity: .65; }
 .byte-count { color: var(--muted); white-space: nowrap; font-size: 11px; }
 .invalid .byte-count { color: var(--invalid); }
-.byte-meter { position: absolute; inset: auto 0 0; height: 2px; }
+.byte-meter {
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: color-mix(in srgb, var(--border) 55%, transparent);
+}
 .byte-meter > div { height: 100%; background: var(--track-end); transition: width 120ms var(--ease); }
 .byte-meter .near { background: light-dark(#b28236, #e1b968); }
 .byte-meter .invalid { background: var(--invalid-border); }
-.send { border-radius: 10px; font-size: 15px; }
+.send { grid-area: 2 / 3; height: 22px; padding-inline: 10px; gap: 4px; font-size: 12px; }
 .send:disabled { opacity: .7; }
 
 .level-row { grid-template-columns: 32px minmax(0, 1fr) 38px; }
-.level-row.with-apply { grid-template-columns: 32px minmax(0, 1fr) 38px 66px; }
+.level-row.with-apply { grid-template-columns: 32px minmax(0, 1fr) 38px var(--command-width); }
 .level-row.with-endpoints { grid-template-columns: 33px minmax(0, 1fr); row-gap: 2px; }
 .level-endpoints { grid-column: 2; margin-inline: 4px; color: var(--muted); font-size: 11px; }
 .level-row output { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.level-row .tone { height: 24px; }
+.level-row .tone { height: 32px; }
 .level-slider { position: relative; display: flex; align-items: center; margin-inline: 9px; height: 24px; touch-action: none; }
 .level-slider[data-disabled] { opacity: .61; }
 .level-track { position: relative; width: 100%; height: 4px; border-radius: 4px; background: var(--border); }

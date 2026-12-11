@@ -32,6 +32,24 @@ export function verifyLayout() {
   const rows = [...document.querySelectorAll('#panel > *, .action-bar, #notice')]
   check(rows.every((row, i) => inViewport(row) && row.scrollWidth <= row.clientWidth
     && (!i || bounds(row).top >= bounds(rows[i - 1]).bottom)), '主界面行布局验证失败')
+
+  const composer = root.querySelector('.composer')
+  const well = composer.querySelector('.text-well')
+  const input = element('text')
+  const send = element('send')
+  const phrases = element('phrases')
+  const meter = well.querySelector('.byte-meter')
+  const wellBounds = bounds(well)
+  const inputBounds = bounds(input)
+  const sendBounds = bounds(send)
+  check(bounds(composer).width === wellBounds.width && well.scrollWidth === well.clientWidth
+    && well.scrollHeight === well.clientHeight && input instanceof HTMLInputElement && input.type === 'text'
+    && send instanceof HTMLButtonElement && well.contains(send)
+    && [input, phrases, send, meter].every(inViewport)
+    && inputBounds.left < sendBounds.left && inputBounds.right >= sendBounds.right
+    && inputBounds.bottom <= sendBounds.top && bounds(phrases).right <= sendBounds.left
+    && sendBounds.right < wellBounds.right && sendBounds.bottom <= bounds(meter).top
+    && sendBounds.height === 22 && bounds(meter).height === 2, '输入卡片布局验证失败')
 }
 
 export async function runSmoke({ bridge, showMenu, notice }) {
