@@ -1,9 +1,17 @@
 #include "platform/win32_serial_port.hpp"
 
+#include <asio/io_context.hpp>
+#include <asio/post.hpp>
+#include <asio/serial_port.hpp>
+#include <asio/strand.hpp>
+#include <asio/write.hpp>
+#include <wil/resource.h>
+
 #include "platform/win32_detail.hpp"
 
+#include <array>
 #include <atomic>
-#include <deque>
+#include <future>
 #include <mutex>
 #include <thread>
 
@@ -23,29 +31,17 @@ DWORD configure(HANDLE handle, const SerialSettings& settings)
     dcb.fBinary = TRUE;
     dcb.XonChar = 0x11;
     dcb.XoffChar = 0x13;
-    // Wake periodically to service queued writes when the device is silent.
-    COMMTIMEOUTS timeouts{MAXDWORD, MAXDWORD, 25, 0, 750};
+    // Wait for input without polling. The strand cancels an idle read when a write arrives.
+    COMMTIMEOUTS timeouts{1, 0, 0, 0, 750};
     if (!SetCommState(handle, &dcb) || !SetCommTimeouts(handle, &timeouts)
         || !PurgeComm(handle, PURGE_RXCLEAR | PURGE_TXCLEAR))
         return GetLastError();
     return ERROR_SUCCESS;
 }
 
-DWORD complete(HANDLE handle, HANDLE stop, OVERLAPPED& io, DWORD& size, BOOL done)
+DWORD purge_rx(HANDLE handle)
 {
-    if (done)
-        return ERROR_SUCCESS;
-    if (const auto code = GetLastError(); code != ERROR_IO_PENDING)
-        return code;
-
-    const HANDLE events[]{stop, io.hEvent};
-    if (WaitForMultipleObjects(2, events, FALSE, INFINITE) == WAIT_OBJECT_0 + 1)
-        return GetOverlappedResult(handle, &io, &size, FALSE) ? ERROR_SUCCESS : GetLastError();
-
-    // Also covers a close racing with submission after the UI's CancelIoEx.
-    CancelIoEx(handle, &io);
-    GetOverlappedResult(handle, &io, &size, TRUE);
-    return ERROR_OPERATION_ABORTED;
+    return PurgeComm(handle, PURGE_RXCLEAR) ? ERROR_SUCCESS : GetLastError();
 }
 
 }
@@ -56,17 +52,165 @@ struct SerialPort::Connection {
         Bytes bytes;
     };
 
-    detail::UniqueHandle handle;
-    detail::UniqueHandle stop{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-    detail::UniqueHandle io{CreateEventW(nullptr, TRUE, FALSE, nullptr)};
-    std::uint64_t generation = 0;
+    Connection(SerialPort& owner, PurgeRx purge)
+        : owner(owner), life(owner.generation_), generation(*owner.generation_), purge(purge) {}
+
+    SerialPort& owner;
+    const std::weak_ptr<std::uint64_t> life;
+    const std::uint64_t generation;
+    const PurgeRx purge;
+    asio::io_context context;
+    asio::strand<asio::io_context::executor_type> strand{context.get_executor()};
+    asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
+    asio::serial_port port{strand};
     std::thread worker;
-    std::mutex mutex;
+
+    // Port state belongs to the strand. The UI only shares the receive queue and the failure flag.
     std::deque<WriteRequest> writes;
+    std::array<char, 4096> buffer;
+    WriteId last_write = 0;
+    bool reading = false;
+    bool writing = false;
+    bool canceling_read = false;
+    bool stopping = false;
+
+    std::mutex mutex;
     std::deque<ReceiveBatch> received;
     std::size_t received_bytes = 0;
     bool readable_pending = false;
     std::atomic<bool> failed = false;
+
+    void stop() noexcept
+    {
+        try {
+            asio::post(strand, [this] {
+                stopping = true;
+                asio::error_code error;
+                port.close(error);
+                work.reset();
+            });
+        } catch (...) {
+            context.stop();
+        }
+        worker.join();
+    }
+
+    void enqueue(WriteRequest request)
+    {
+        if (failed || stopping)
+            return;
+        writes.push_back(std::move(request));
+        if (!reading) {
+            if (!writing)
+                start_write();
+        } else if (!canceling_read) {
+            canceling_read = true;
+            asio::error_code error;
+            port.cancel(error);
+            if (error)
+                report_error(static_cast<DWORD>(error.value()));
+        }
+    }
+
+    void start_read()
+    {
+        reading = true;
+        port.async_read_some(asio::buffer(buffer), [this](const asio::error_code& error, std::size_t size) {
+            reading = false;
+            const auto canceled = std::exchange(canceling_read, false);
+            if (stopping || failed)
+                return;
+            // A completed read may win the cancellation race. Preserve its original write ID.
+            if (size != 0 && !receive(size)) {
+                report_error(ERROR_BUFFER_OVERFLOW);
+                return;
+            }
+            if (error && !(canceled && error == asio::error::operation_aborted)) {
+                report_error(static_cast<DWORD>(error.value()));
+                return;
+            }
+            if (writes.empty())
+                start_read();
+            else
+                start_write();
+        });
+    }
+
+    void start_write()
+    {
+        // The pending read has retired. Clear driver RX immediately before submitting this frame.
+        if (const auto code = purge(port.native_handle()); code != ERROR_SUCCESS) {
+            report_error(code);
+            return;
+        }
+        writing = true;
+        const auto& request = writes.front();
+        const auto frame_size = request.bytes.size();
+        asio::async_write(port, asio::buffer(request.bytes),
+            [frame_size](const asio::error_code& error, std::size_t transferred) {
+                // Submit one whole frame. The Win32 write timeout can produce a short write.
+                return error || transferred != 0 ? std::size_t{0} : frame_size;
+            },
+            [this, frame_size](const asio::error_code& error, std::size_t size) {
+                writing = false;
+                if (stopping || failed)
+                    return;
+                if (error || size != frame_size) {
+                    report_error(error ? static_cast<DWORD>(error.value()) : ERROR_WRITE_FAULT);
+                    return;
+                }
+                last_write = writes.front().id;
+                writes.pop_front();
+                if (writes.empty())
+                    start_read();
+                else
+                    start_write();
+            });
+    }
+
+    bool receive(std::size_t size)
+    {
+        bool post = false;
+        {
+            const std::scoped_lock lock(mutex);
+            if (size > ReceiveLimit - received_bytes) {
+                received.clear();
+                received_bytes = 0;
+                return false;
+            }
+            if (received.empty() || received.back().after_write != last_write)
+                received.push_back({last_write, {}});
+            received.back().bytes.append(buffer.data(), size);
+            received_bytes += size;
+            post = !std::exchange(readable_pending, true);
+        }
+        if (post) {
+            owner.dispatch_([owner = &owner, life = life, generation = generation] {
+                const auto current = life.lock();
+                if (!current || *current != generation)
+                    return;
+                {
+                    const std::scoped_lock lock(owner->connection_->mutex);
+                    owner->connection_->readable_pending = false;
+                }
+                owner->post_event(Event::Readable, generation);
+            });
+        }
+        return true;
+    }
+
+    void report_error(DWORD code)
+    {
+        failed = true;
+        owner.dispatch_([owner = &owner, life = life, generation = generation, code] {
+            const auto current = life.lock();
+            if (!current || *current != generation)
+                return;
+            owner->fail(code);
+            owner->stop();
+            owner->post_event(Event::Error, *owner->generation_);
+        });
+    }
 };
 
 SerialPort::SerialPort(UiDispatcher dispatch) : dispatch_(std::move(dispatch)) {}
@@ -87,29 +231,44 @@ bool SerialPort::open(std::string_view port, const SerialSettings& settings)
     }
 
     const auto path = L"\\\\.\\" + name;
-    const auto handle = CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
-                                    FILE_FLAG_OVERLAPPED, nullptr);
-    if (handle == INVALID_HANDLE_VALUE) {
+    wil::unique_hfile file(CreateFileW(path.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr, OPEN_EXISTING,
+                                        FILE_FLAG_OVERLAPPED, nullptr));
+    if (!file) {
         fail(GetLastError());
         return false;
     }
-
-    detail::UniqueHandle file(handle);
-    auto connection = std::make_unique<Connection>();
-    connection->handle = std::move(file);
-    if (!connection->stop || !connection->io) {
-        fail(ERROR_NOT_ENOUGH_MEMORY);
+    if (const auto code = configure(file.get(), settings); code != ERROR_SUCCESS) {
+        fail(code);
         return false;
     }
-    if (const auto status = configure(handle, settings); status != ERROR_SUCCESS) {
-        fail(status);
-        return false;
-    }
+    return adopt(file.release(), purge_rx);
+}
 
-    connection->generation = *generation_;
+bool SerialPort::adopt(void* handle, PurgeRx purge)
+{
+    wil::unique_hfile file(handle);
+    stop();
+    auto connection = std::make_unique<Connection>(*this, purge);
     try {
-        connection->worker = std::thread([this, current = connection.get()] { run(*current); });
-    } catch (const std::system_error& exception) {
+        std::packaged_task<asio::error_code()> start([&] {
+            asio::error_code error;
+            connection->port.assign(file.get(), error);
+            if (!error)
+                file.release();
+            return error;
+        });
+        auto opened = start.get_future();
+        asio::post(connection->strand, std::move(start));
+        connection->worker = std::thread([current = connection.get()] { current->context.run(); });
+        if (const auto error = opened.get()) {
+            fail(static_cast<DWORD>(error.value()));
+            connection->stop();
+            return false;
+        }
+        asio::post(connection->strand, [current = connection.get()] { current->start_read(); });
+    } catch (const std::exception& exception) {
+        if (connection->worker.joinable())
+            connection->stop();
         error_ = exception.what();
         return false;
     }
@@ -120,11 +279,8 @@ bool SerialPort::open(std::string_view port, const SerialSettings& settings)
 void SerialPort::stop() noexcept
 {
     ++*generation_;
-    if (auto connection = std::move(connection_)) {
-        SetEvent(connection->stop.get());
-        CancelIoEx(connection->handle.get(), nullptr);
-        connection->worker.join();
-    }
+    if (auto connection = std::move(connection_))
+        connection->stop();
 }
 
 void SerialPort::close() noexcept
@@ -142,7 +298,6 @@ void SerialPort::close() noexcept
 
 bool SerialPort::is_open() const noexcept
 {
-    // The UI retires the handle when it handles the posted error.
     return connection_ != nullptr;
 }
 
@@ -158,8 +313,9 @@ std::ptrdiff_t SerialPort::write(ByteView bytes, WriteId id)
         return -1;
     }
     if (!bytes.empty()) {
-        const std::scoped_lock lock(connection_->mutex);
-        connection_->writes.push_back({id, Bytes(bytes)});
+        asio::post(connection_->strand, [current = connection_.get(), request = Connection::WriteRequest{id, Bytes(bytes)}]() mutable {
+            current->enqueue(std::move(request));
+        });
     }
     return static_cast<std::ptrdiff_t>(bytes.size());
 }
@@ -196,94 +352,6 @@ void SerialPort::fail(DWORD code)
     error_ = end == std::wstring_view::npos ? std::string{} : detail::utf8(text.substr(0, end + 1));
     if (error_.empty())
         error_ = "Win32 错误 " + std::to_string(code);
-}
-
-void SerialPort::run(Connection& connection)
-{
-    const auto handle = connection.handle.get();
-    const auto stop = connection.stop.get();
-    // Read the connection's immutable generation, assigned before launching the worker.
-    const auto generation = connection.generation;
-    const auto life = std::weak_ptr(generation_);
-    char buffer[4096];
-    DWORD code = ERROR_SUCCESS;
-    WriteId last_write = 0;
-
-    while (WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
-        Connection::WriteRequest outgoing{};
-        {
-            const std::scoped_lock lock(connection.mutex);
-            if (!connection.writes.empty()) {
-                outgoing = std::move(connection.writes.front());
-                connection.writes.pop_front();
-            }
-        }
-
-        OVERLAPPED io{};
-        io.hEvent = connection.io.get();
-        ResetEvent(io.hEvent);
-        DWORD size = 0;
-        const auto writing = !outgoing.bytes.empty();
-        // The previous overlapped read has retired. Clear any remaining driver RX
-        // at submission time; already acquired batches retain their old write ID.
-        if (writing && !PurgeComm(handle, PURGE_RXCLEAR)) {
-            code = GetLastError();
-            break;
-        }
-        const auto done = writing ? WriteFile(handle, outgoing.bytes.data(), static_cast<DWORD>(outgoing.bytes.size()), &size, &io)
-                                  : ReadFile(handle, buffer, sizeof(buffer), &size, &io);
-        code = complete(handle, stop, io, size, done);
-        if (code != ERROR_SUCCESS)
-            break;
-        if (writing) {
-            if (size != outgoing.bytes.size()) {
-                code = ERROR_WRITE_FAULT;
-                break;
-            }
-            last_write = outgoing.id;
-        } else if (size) {
-            bool post = false;
-            {
-                const std::scoped_lock lock(connection.mutex);
-                if (size > ReceiveLimit - connection.received_bytes) {
-                    connection.failed = true;
-                    connection.received.clear();
-                    code = ERROR_BUFFER_OVERFLOW;
-                    break;
-                }
-                if (connection.received.empty() || connection.received.back().after_write != last_write)
-                    connection.received.push_back({last_write, {}});
-                connection.received.back().bytes.append(buffer, size);
-                connection.received_bytes += size;
-                post = !std::exchange(connection.readable_pending, true);
-            }
-            if (post) {
-                dispatch_([this, life, generation] {
-                    const auto current = life.lock();
-                    if (!current || *current != generation)
-                        return;
-                    {
-                        const std::scoped_lock lock(connection_->mutex);
-                        connection_->readable_pending = false;
-                    }
-                    // Capture the transaction handler on its event loop before posting.
-                    post_event(Event::Readable, generation);
-                });
-            }
-        }
-    }
-
-    if (code != ERROR_SUCCESS && WaitForSingleObject(stop, 0) == WAIT_TIMEOUT) {
-        connection.failed = true;
-        dispatch_([this, life, generation, code] {
-            const auto current = life.lock();
-            if (!current || *current != generation)
-                return;
-            fail(code);
-            this->stop();
-            post_event(Event::Error, *generation_);
-        });
-    }
 }
 
 }

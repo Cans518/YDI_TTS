@@ -24,8 +24,8 @@ struct WindowPosition {
 
 class WindowHelper {
 public:
-    static constexpr int Width = 500;
-    static constexpr int Height = 250;
+    static constexpr int Width = 520;
+    static constexpr int Height = 320;
 
     explicit WindowHelper(HWND window);
     ~WindowHelper();

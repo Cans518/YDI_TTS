@@ -12,7 +12,7 @@ h1, h2 { font-weight: normal; }
 button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .definitions, .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
-#shell { position: relative; width: 500px; height: 250px; overflow: clip; border-radius: 10px; isolation: isolate; }
+#shell { position: relative; width: 100%; height: 100%; overflow: clip; border-radius: 10px; isolation: isolate; }
 #shell::before, #shell::after { content: ""; position: absolute; inset: 0; pointer-events: none; }
 #shell::before { z-index: -1; background: url("../images/background.webp") center / cover; filter: var(--image-filter); }
 #shell::after { z-index: 20; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--outline); }
@@ -55,7 +55,7 @@ h1 { flex: none; font-size: 17px; color: var(--title); white-space: nowrap; }
 .glass:disabled, .tone:disabled { color: var(--disabled-text); --button-fill: var(--disabled); --button-edge: transparent; }
 
 #panel {
-  position: absolute; top: 36px; left: 12px; right: 12px; height: 142px;
+  position: absolute; top: 36px; left: 12px; right: 12px; bottom: 72px;
   display: grid; grid-template-rows: 28px 30px 28px 28px; align-content: space-between;
   padding: 5px 12px 5px 10px; border: 1px solid var(--outline); border-radius: 10px;
   background: var(--card); backdrop-filter: blur(8px); box-shadow: 0 2px 8px var(--shadow);
@@ -118,10 +118,11 @@ h1 { flex: none; font-size: 17px; color: var(--title); white-space: nowrap; }
 .slider[aria-disabled="true"] .knob { color: var(--disabled-text); border-color: var(--border); }
 .slider[aria-disabled="true"] .slider-fill { opacity: .5; }
 
-.actions { position: absolute; inset: 184px 19px auto; display: grid; grid-template-columns: repeat(4, 1fr); gap: 19px; }
+.actions { position: absolute; inset: auto 19px 38px; display: grid; grid-template-columns: repeat(4, 1fr); gap: 19px; }
 .actions button { height: 28px; }
 #notice {
-  position: absolute; inset: 218px 12px 6px; display: grid; align-items: center;
+  position: absolute; inset: auto 12px 6px;
+  height: 26px; display: grid; align-items: center;
   grid-template-columns: 20px minmax(0, 1fr) auto; gap: 7px; padding: 0 9px 0 7px;
   border: 1px solid var(--notice-border); border-radius: 7px;
   background: var(--notice-bg); color: var(--notice-text); font-size: 12px;

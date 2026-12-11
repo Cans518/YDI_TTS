@@ -2,18 +2,26 @@ cmake_minimum_required(VERSION 3.28)
 option(YDI_BUILD_APP "Build Saucer desktop app" ON)
 option(YDI_BUILD_TESTING "Build unit/workflow tests" ON)
 
-if(YDI_BUILD_APP)
+if(CMAKE_HOST_WIN32)
     set(VCPKG_HOST_TRIPLET x64-windows CACHE STRING "vcpkg host triplet")
     set(VCPKG_TARGET_TRIPLET x64-windows-static-md CACHE STRING "vcpkg target triplet")
-    # Keep vcpkg's writable directories under the project build directory.
-    list(APPEND VCPKG_INSTALL_OPTIONS
-        "--downloads-root=${CMAKE_BINARY_DIR}/vcpkg-cache/downloads"
-        "--x-buildtrees-root=${CMAKE_BINARY_DIR}/vcpkg-cache/buildtrees"
-        "--x-packages-root=${CMAKE_BINARY_DIR}/vcpkg-cache/packages")
-    list(REMOVE_DUPLICATES VCPKG_INSTALL_OPTIONS)
-else()
-    set(VCPKG_MANIFEST_INSTALL OFF)
 endif()
+set(VCPKG_MANIFEST_NO_DEFAULT_FEATURES ON)
+if(YDI_BUILD_APP)
+    list(APPEND VCPKG_MANIFEST_FEATURES app)
+endif()
+if(CMAKE_HOST_WIN32)
+    list(APPEND VCPKG_MANIFEST_FEATURES platform)
+endif()
+if(YDI_BUILD_TESTING)
+    list(APPEND VCPKG_MANIFEST_FEATURES tests)
+endif()
+# Keep vcpkg's writable directories under the project build directory.
+list(APPEND VCPKG_INSTALL_OPTIONS
+    "--downloads-root=${CMAKE_BINARY_DIR}/vcpkg-cache/downloads"
+    "--x-buildtrees-root=${CMAKE_BINARY_DIR}/vcpkg-cache/buildtrees"
+    "--x-packages-root=${CMAKE_BINARY_DIR}/vcpkg-cache/packages")
+list(REMOVE_DUPLICATES VCPKG_INSTALL_OPTIONS)
 
 if(VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static")
     set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
@@ -34,6 +42,12 @@ function(ydi_configure_target target)
     endif()
 endfunction()
 
+find_package(glaze CONFIG REQUIRED)
+find_package(utf8cpp CONFIG REQUIRED)
+if(WIN32)
+    find_package(wil CONFIG REQUIRED)
+endif()
+
 if(YDI_BUILD_APP)
     if(NOT WIN32 OR NOT MSVC OR NOT CMAKE_CXX_COMPILER_ARCHITECTURE_ID STREQUAL "x64"
        OR MSVC_VERSION LESS 1944)
@@ -41,7 +55,7 @@ if(YDI_BUILD_APP)
     endif()
     enable_language(RC)
     find_package(saucer 8.0.5 EXACT CONFIG REQUIRED)
-    find_package(glaze CONFIG REQUIRED)
+    find_package(cxxopts CONFIG REQUIRED)
     find_package(saucer-embed CONFIG REQUIRED
         PATHS "${VCPKG_INSTALLED_DIR}/${VCPKG_HOST_TRIPLET}/share/saucer-embed"
         NO_DEFAULT_PATH)

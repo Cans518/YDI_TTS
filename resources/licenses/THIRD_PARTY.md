@@ -35,7 +35,7 @@
 | 包 | 版本 | 来源 | 用途 |
 | --- | --- | --- | --- |
 | saucer | 8.0.5 | 仓内 overlay | 原生窗口和 WebView2 宿主，含环境与控制器创建错误处理补丁 |
-| glaze | 9.1.0 | 内置 | RPC 的 JSON 序列化 |
+| glaze | 9.1.0 | 内置 | 偏好文档和 WebView RPC 的 JSON 序列化 |
 | coco | 4.3.0 | 仓内 overlay | Saucer 协程工具 |
 | curve-ereignis | 6.3.0 | 仓内 overlay | Saucer 事件库 |
 | curve-lockpp | 3.2.0 | 内置 | Saucer 互斥锁工具 |
@@ -45,11 +45,15 @@
 | saucer-fill | 1.3.0 | 仓内 overlay | Saucer 标准库配置，使用 MSVC 自带的实现 |
 | saucer-embed | 1.1.1 | 仓内 overlay | 生成编入程序的资源代码 |
 | webview2-sdk | 1.0.4370.26#1 | 仓内 overlay | 基线 SDK 与静态加载器，额外保留 SDK 的再分发声明 |
-| wil | 1.0.260126.7 | 内置 | WebView2 SDK 端口的传递依赖 |
+| asio | 1.38.2 | 内置 | 串口异步 I/O 与单调定时器，Boost Software License 1.0 |
+| utfcpp | 5.0.1 | 内置 | 严格校验和转换 UTF，Boost Software License 1.0 |
+| cxxopts | 3.3.1#1 | 内置 | 命令行解析，MIT |
+| doctest | 2.5.3 | 内置 | 仅测试目标使用，应用 EXE 无此依赖，MIT |
+| wil | 1.0.260126.7 | 内置 | Win32 句柄管理及 WebView2 SDK 端口依赖 |
 | vcpkg-cmake | 2026-11-09 | 内置 | 端口构建工具 |
 | vcpkg-cmake-config | 2026-07-21 | 内置 | 端口打包工具 |
 
-除 WebView2 SDK 外，表中各包均采用 MIT License。`cmake --install` 从 `vcpkg_installed` 收集编入程序的库、Saucer 所用的标准库配置和资源生成脚本的完整版权及许可文本，随发布包交付。
+许可另有标注的依照各包原始许可。其余开源包采用 MIT License。`cmake --install` 从 `vcpkg_installed` 收集编入程序的库、Saucer 所用的标准库配置和资源生成脚本的完整版权及许可文本，随发布包交付。启用测试时也收录独立的 doctest 许可文本。
 
 ## Microsoft Edge WebView2
 

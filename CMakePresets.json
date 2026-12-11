@@ -38,6 +38,7 @@
     {
       "name": "core-tests",
       "generator": "Ninja",
+      "toolchainFile": "$env{VCPKG_ROOT}/scripts/buildsystems/vcpkg.cmake",
       "binaryDir": "${sourceDir}/build/core-tests",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",

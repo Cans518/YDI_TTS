@@ -76,8 +76,9 @@ class TtsController {
 public:
     // All methods and transport notifications run on the scheduler's event loop.
     using StateChanged = std::function<void(UiState)>;
+    using PortEnumerator = std::function<std::vector<PortInfo>(bool include_bluetooth)>;
     TtsController(std::shared_ptr<ISerialTransport> transport, IScheduler& scheduler,
-                  UiPreferences preferences = {}, StateChanged changed = {});
+                  UiPreferences preferences = {}, StateChanged changed = {}, PortEnumerator enumerate_ports = {});
     ~TtsController();
     TtsController(const TtsController&) = delete;
     TtsController& operator=(const TtsController&) = delete;
@@ -88,6 +89,7 @@ public:
     void clear_frame_log();
 
     void update_ports(std::vector<PortInfo> ports);
+    void refresh_ports();
     bool select_port(std::string_view name);
     bool open_port();
     void close_port();
@@ -97,6 +99,7 @@ public:
     bool set_sound_selection(SoundSelection selection);
     void reset_sound_selection();
     void set_preferences(UiPreferences preferences);
+    void set_show_bluetooth_ports(bool enabled);
     bool add_quick_phrase(std::string text);
     void clear_recent_history();
 
@@ -137,6 +140,7 @@ private:
     std::shared_ptr<ISerialTransport> transport_;
     FrameLog log_;
     StateChanged changed_;
+    PortEnumerator enumerate_ports_;
     UiState state_;
     EncodedText encoded_;
     std::string preferred_selection_;

@@ -1,11 +1,12 @@
 #include "platform/win32_scheduler.hpp"
 
+#include <asio/io_context.hpp>
+#include <asio/steady_timer.hpp>
+#include <asio/strand.hpp>
+
 #include <algorithm>
-#include <chrono>
-#include <condition_variable>
 #include <map>
 #include <mutex>
-#include <set>
 #include <thread>
 
 namespace ydi::win32 {
@@ -14,57 +15,30 @@ using Clock = std::chrono::steady_clock;
 }
 
 struct Scheduler::State {
-    using Deadline = std::pair<Clock::time_point, Ticket>;
+    struct Entry {
+        asio::steady_timer timer;
+        Task task;
+    };
+
+    asio::io_context context;
+    asio::strand<asio::io_context::executor_type> strand{context.get_executor()};
+    asio::executor_work_guard<asio::io_context::executor_type> work{context.get_executor()};
+    UiDispatcher dispatch;
     std::mutex mutex;
-    std::condition_variable changed;
-    std::set<Deadline> deadlines;
-    std::map<Ticket, Task> tasks;
+    std::map<Ticket, Entry> tasks;
     Ticket next = 0;
-    bool stopping = false;
     std::thread worker;
 };
 
 Scheduler::Scheduler(UiDispatcher dispatch) : state_(std::make_shared<State>())
 {
-    state_->worker = std::thread([state = state_.get(), weak = std::weak_ptr(state_),
-                                  dispatch = std::move(dispatch)] {
-        std::unique_lock lock(state->mutex);
-        while (!state->stopping) {
-            if (state->deadlines.empty()) {
-                state->changed.wait(lock);
-                continue;
-            }
-            const auto [due, id] = *state->deadlines.begin();
-            if (due > Clock::now()) {
-                state->changed.wait_until(lock, due);
-                continue;
-            }
-            state->deadlines.erase(state->deadlines.begin());
-            lock.unlock();
-            dispatch([weak, id] {
-                if (const auto current = weak.lock()) {
-                    Task task;
-                    {
-                        const std::scoped_lock guard(current->mutex);
-                        if (auto entry = current->tasks.extract(id))
-                            task = std::move(entry.mapped());
-                    }
-                    if (task)
-                        task();
-                }
-            });
-            lock.lock();
-        }
-    });
+    state_->dispatch = std::move(dispatch);
+    state_->worker = std::thread([state = state_.get()] { state->context.run(); });
 }
 
 Scheduler::~Scheduler()
 {
-    {
-        const std::scoped_lock lock(state_->mutex);
-        state_->stopping = true;
-    }
-    state_->changed.notify_one();
+    state_->context.stop();
     state_->worker.join();
 }
 
@@ -80,25 +54,35 @@ IScheduler::Ticket Scheduler::schedule_after(Milliseconds delay, Task task)
     const auto due = now + std::chrono::milliseconds(std::clamp(delay, Milliseconds{0}, limit.count()));
     const std::scoped_lock lock(state_->mutex);
     const auto id = ++state_->next;
-    state_->tasks.emplace(id, std::move(task));
+    auto& timer = state_->tasks.emplace(id, State::Entry{asio::steady_timer(state_->strand, due),
+                                                        std::move(task)}).first->second.timer;
     try {
-        state_->deadlines.emplace(due, id);
+        timer.async_wait([state = state_.get(), weak = std::weak_ptr(state_), id](const asio::error_code& error) {
+            if (error)
+                return;
+            state->dispatch([weak, id] {
+                Task callback;
+                if (const auto current = weak.lock()) {
+                    const std::scoped_lock guard(current->mutex);
+                    if (auto entry = current->tasks.extract(id))
+                        callback = std::move(entry.mapped().task);
+                }
+                if (callback)
+                    callback();
+            });
+        });
     } catch (...) {
         state_->tasks.erase(id);
         throw;
     }
-    state_->changed.notify_one();
     return id;
 }
 
 void Scheduler::cancel(Ticket ticket) noexcept
 {
+    // Destroying the timer cancels the wait; removing the task also gates an already queued UI callback.
     const std::scoped_lock lock(state_->mutex);
     state_->tasks.erase(ticket);
-    const auto it = std::ranges::find(state_->deadlines, ticket, &State::Deadline::second);
-    if (it != state_->deadlines.end())
-        state_->deadlines.erase(it);
-    state_->changed.notify_one();
 }
 
 }

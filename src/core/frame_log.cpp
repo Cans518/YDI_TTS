@@ -1,17 +1,15 @@
 #include "core/frame_log.hpp"
 
+#include <format>
+#include <iterator>
+
 namespace ydi {
 
 std::string FrameEntry::hex() const
 {
-    constexpr std::string_view digits = "0123456789ABCDEF";
     std::string result;
-    for (const unsigned char byte : bytes) {
-        if (!result.empty())
-            result += ' ';
-        result += digits[byte >> 4];
-        result += digits[byte & 0xf];
-    }
+    for (const unsigned char byte : bytes)
+        std::format_to(std::back_inserter(result), "{}{:02X}", result.empty() ? "" : " ", byte);
     return result;
 }
 
@@ -41,12 +39,9 @@ void FrameLog::clear()
 std::string FrameLog::copy_text() const
 {
     std::string result;
-    for (const auto& entry : entries_) {
-        result += std::to_string(entry.timestamp_ms);
-        result += entry.direction == FrameDirection::Tx ? " ms TX " : " ms RX ";
-        result += entry.hex();
-        result += '\n';
-    }
+    for (const auto& entry : entries_)
+        std::format_to(std::back_inserter(result), "{} ms {} {}\n", entry.timestamp_ms,
+                       entry.direction == FrameDirection::Tx ? "TX" : "RX", entry.hex());
     return result;
 }
 

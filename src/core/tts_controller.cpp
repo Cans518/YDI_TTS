@@ -45,9 +45,9 @@ std::string_view UiState::connection_detail() const
 }
 
 TtsController::TtsController(std::shared_ptr<ISerialTransport> transport, IScheduler& scheduler,
-                             UiPreferences preferences, StateChanged changed)
+                             UiPreferences preferences, StateChanged changed, PortEnumerator enumerate_ports)
     : scheduler_(scheduler), transport_(std::move(transport)), changed_(std::move(changed)),
-      encoded_(encode_text(std::string_view{})),
+      enumerate_ports_(std::move(enumerate_ports)), encoded_(encode_text(std::string_view{})),
       transaction_(transport_, scheduler_, &log_, {
           .progress = [this](std::string_view description, std::size_t step, std::size_t total) {
               show_notice(NoticeTone::Busy, std::string(description) + "…  " + std::to_string(step)
@@ -150,6 +150,12 @@ void TtsController::update_ports(std::vector<PortInfo> ports)
             show_notice(NoticeTone::Info, state_.hotplug_notice);
     }
     emit_state();
+}
+
+void TtsController::refresh_ports()
+{
+    if (enumerate_ports_)
+        update_ports(enumerate_ports_(state_.preferences.show_bluetooth_ports));
 }
 
 bool TtsController::select_port(std::string_view name)
@@ -303,8 +309,20 @@ void TtsController::set_preferences(UiPreferences preferences)
     } else {
         preferences.preferred_port.clear();
     }
+    const bool filter_changed = state_.preferences.show_bluetooth_ports != preferences.show_bluetooth_ports;
     state_.preferences = std::move(preferences);
     emit_state();
+    if (filter_changed)
+        refresh_ports();
+}
+
+void TtsController::set_show_bluetooth_ports(bool enabled)
+{
+    if (state_.preferences.show_bluetooth_ports == enabled)
+        return;
+    auto preferences = state_.preferences;
+    preferences.show_bluetooth_ports = enabled;
+    set_preferences(std::move(preferences));
 }
 
 bool TtsController::add_quick_phrase(std::string text)

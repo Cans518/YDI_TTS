@@ -1,5 +1,7 @@
 #include "core/tts_protocol.hpp"
 
+#include <utf8.h>
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -48,15 +50,11 @@ EncodedText encode_text(std::string_view utf8)
 #ifdef _WIN32
     if (utf8.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         return {{}, TextError::Unsupported};
-    const auto size = static_cast<int>(utf8.size());
-    const int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), size, nullptr, 0);
-    if (length <= 0)
+    try {
+        return encode_text(utf8::utf8to16(utf8));
+    } catch (const utf8::exception&) {
         return {{}, TextError::Unsupported};
-
-    std::wstring wide(static_cast<std::size_t>(length), L'\0');
-    if (MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, utf8.data(), size, wide.data(), length) != length)
-        return {{}, TextError::Unsupported};
-    return encode_text(std::u16string(wide.begin(), wide.end()));
+    }
 #else
     // CP936 conversion is supplied by Windows for the supported build.
     return {{}, TextError::Unsupported};
@@ -68,14 +66,11 @@ EncodedText encode_text(std::u16string_view utf16)
     if (std::ranges::all_of(utf16, whitespace))
         return {{}, TextError::Empty};
 
-    for (std::size_t index = 0; index < utf16.size(); ++index) {
-        const auto code = utf16[index];
-        if (code >= 0xd800 && code <= 0xdbff) {
-            if (++index == utf16.size() || utf16[index] < 0xdc00 || utf16[index] > 0xdfff)
-                return {{}, TextError::Unsupported};
-        } else if (code >= 0xdc00 && code <= 0xdfff) {
-            return {{}, TextError::Unsupported};
-        }
+    try {
+        // CP936 conversion below uses Win32. Validate the UTF-16 input before passing it to the code page.
+        static_cast<void>(utf8::utf16to8(utf16));
+    } catch (const utf8::exception&) {
+        return {{}, TextError::Unsupported};
     }
 
 #ifdef _WIN32

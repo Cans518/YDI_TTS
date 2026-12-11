@@ -148,7 +148,11 @@ public:
           transport_(demo_mode()
               ? std::shared_ptr<ISerialTransport>(std::make_shared<DemoTransport>(scheduler_, options_.demo_state == "speech-wait"))
               : std::make_shared<win32::SerialPort>(dispatch_)),
-          controller_(transport_, scheduler_, saved_preferences_),
+          controller_(transport_, scheduler_, saved_preferences_, {}, [this](bool include_bluetooth) {
+              if (demo_mode())
+                  return std::vector<PortInfo>{{DemoPort, "长风 TTS 测试设备"}};
+              return win32::enumerate_serial_ports(include_bluetooth);
+          }),
           window_(require(saucer::window::create(std::addressof(app)))),
           native_(configure_window()),
           view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !demo_mode(),
@@ -221,7 +225,10 @@ private:
         window_->set_title(Title);
         window_->set_decorations(saucer::window::decoration::none);
         window_->set_resizable(false);
-        window_->set_size({win32::WindowHelper::Width, win32::WindowHelper::Height});
+        const saucer::size size{win32::WindowHelper::Width, win32::WindowHelper::Height};
+        window_->set_size(size);
+        window_->set_min_size(size);
+        window_->set_max_size(size);
         return window_->native().hwnd;
     }
 
@@ -238,12 +245,10 @@ private:
         view_.native().controller->put_Bounds(client);
     }
 
-    Json snapshot() const
+    glz::raw_json snapshot() const
     {
-        auto state = serialize_state(controller_.snapshot(), dark_, options_.demo_state, options_.smoke_test, clock_offset_);
-        state["app"]["verify_layout"] = options_.smoke_test || !options_.screenshot.empty();
-        state["preferences_error"] = preferences_error_;
-        return state;
+        return serialize_state(controller_.snapshot(), dark_, options_.demo_state, options_.smoke_test,
+                               options_.smoke_test || !options_.screenshot.empty(), clock_offset_, preferences_error_);
     }
 
     const char* update_saved_preferences(const UiPreferences& before, const UiPreferences& after)
@@ -286,10 +291,7 @@ private:
 
     void refresh_ports()
     {
-        if (demo_mode())
-            controller_.update_ports({{DemoPort, "长风 TTS 测试设备"}});
-        else
-            controller_.update_ports(win32::enumerate_ports());
+        controller_.refresh_ports();
 
         const auto dark = resolve_dark(controller_.snapshot().preferences.theme);
         if (dark != dark_) {
@@ -499,6 +501,9 @@ private:
             auto values = controller_.snapshot().preferences;
             values.remember_preferred_port = enabled;
             controller_.set_preferences(std::move(values));
+        });
+        view_.expose("set_show_bluetooth_ports", [this](bool enabled) {
+            controller_.set_show_bluetooth_ports(enabled);
         });
         view_.expose("add_quick_phrase", [this](std::string text) {
             return controller_.add_quick_phrase(std::move(text)) && preferences_error_.empty();

@@ -1,12 +1,15 @@
+#include <cxxopts.hpp>
+
 #include "app/bridge_state.hpp"
 #include "app/saucer_host.hpp"
 #include "platform/win32_detail.hpp"
 
 #include <shellapi.h>
+#include <wil/resource.h>
 
 #include <algorithm>
 #include <array>
-#include <cstdio>
+#include <vector>
 #include <stdexcept>
 
 namespace {
@@ -43,37 +46,59 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         const auto args = CommandLineToArgvW(GetCommandLineW(), &count);
         if (!args)
             return 2;
-        const std::unique_ptr<wchar_t*, decltype(&LocalFree)> arguments(args, LocalFree);
-        ydi::app::HostOptions options;
-        for (int i = 1; i < count; ++i) {
-            const std::wstring_view arg(args[i]);
-            if (arg == L"--help") {
-                console_output("YDI_TTS [--help] [--version] [--smoke-test] [--demo-state=<state>] "
-                               "[--screenshot=<path.png>]\r\n"
-                               "Demo states: ready, connected, read-config, speech-wait, sound-drawer, "
-                               "frame-drawer, dark-connected, dark-sound-drawer, context-menu\r\n");
-                return 0;
-            }
-            if (arg == L"--version") {
-                console_output("YDI_TTS " + std::string(ydi::app::Version) + "\r\n");
-                return 0;
-            }
-            if (arg == L"--smoke-test") {
-                options.smoke_test = true;
-            } else if (arg.starts_with(L"--demo-state=")) {
-                options.demo_state = ydi::win32::detail::utf8(arg.substr(13));
-                if (std::ranges::find(DemoStates, options.demo_state) == DemoStates.end()) {
-                    console_output("Unknown demo state. Run --help.\r\n");
-                    return 2;
-                }
-            } else if (arg.starts_with(L"--screenshot=") && arg.size() > 13) {
-                options.screenshot = arg.substr(13);
-            } else {
-                console_output("Unknown argument. Run --help.\r\n");
+        const wil::unique_hlocal_ptr<wchar_t*> arguments(args);
+        std::vector<std::string> utf8_args;
+        utf8_args.reserve(count);
+        for (int i = 0; i < count; ++i) {
+            auto arg = ydi::win32::detail::utf8(args[i]);
+            if (arg.empty() && *args[i])
                 return 2;
-            }
+            utf8_args.push_back(std::move(arg));
         }
+        std::vector<const char*> argv;
+        argv.reserve(utf8_args.size() + 1);
+        for (const auto& arg : utf8_args)
+            argv.push_back(arg.c_str());
+        argv.push_back(nullptr);
+
+        cxxopts::Options cli("YDI_TTS");
+        cli.add_options()
+            ("help", "Show help")
+            ("version", "Print the application version")
+            ("smoke-test", "Verify the embedded WebView")
+            ("demo-state", "Show a demo state", cxxopts::value<std::string>(), "state")
+            ("screenshot", "Save a screenshot", cxxopts::value<std::string>(), "path.png");
+        const auto parsed = cli.parse(count, argv.data());
+        if (parsed.count("help")) {
+            console_output(cli.help() + "\r\n"
+                "Demo states: ready, connected, read-config, speech-wait, sound-drawer, "
+                "frame-drawer, dark-connected, dark-sound-drawer, context-menu\r\n");
+            return 0;
+        }
+        if (parsed.count("version")) {
+            console_output("YDI_TTS " + std::string(ydi::app::Version) + "\r\n");
+            return 0;
+        }
+
+        ydi::app::HostOptions options;
+        options.smoke_test = parsed["smoke-test"].as<bool>();
+        if (parsed.count("demo-state")) {
+            options.demo_state = parsed["demo-state"].as<std::string>();
+            if (!std::ranges::contains(DemoStates, options.demo_state))
+                throw cxxopts::exceptions::parsing("Unknown demo state");
+        }
+        if (parsed.count("screenshot")) {
+            const auto& path = parsed["screenshot"].as<std::string>();
+            if (path.empty())
+                throw cxxopts::exceptions::parsing("Empty screenshot path");
+            options.screenshot = ydi::win32::detail::widen(path);
+        }
+        if (!parsed.unmatched().empty())
+            throw cxxopts::exceptions::parsing("Unknown argument");
         return ydi::app::run_host(options);
+    } catch (const cxxopts::exceptions::exception& exception) {
+        console_output(std::string(exception.what()) + ". Run --help.\r\n");
+        return 2;
     } catch (const std::exception& exception) {
         console_output(std::string(exception.what()) + "\r\n");
         return 1;

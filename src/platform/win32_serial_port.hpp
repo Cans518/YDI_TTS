@@ -24,7 +24,9 @@ public:
 private:
     struct Connection;
     void stop() noexcept;
-    void run(Connection& connection);
+    friend struct SerialPortTestAccess;
+    using PurgeRx = unsigned long (*)(void*);
+    bool adopt(void* handle, PurgeRx purge);
     void post_event(Event event, std::uint64_t generation);
     void fail(unsigned long code);
 

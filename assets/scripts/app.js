@@ -396,8 +396,8 @@ document.addEventListener("keydown", event => {
 function verifyLayout() {
   const root = document.documentElement;
   const boxes = [...$("topbar").querySelectorAll("h1, .brand-links, .badge, .micro")].map(node => node.getBoundingClientRect());
-  if (innerWidth !== 500 || innerHeight !== 250 || root.scrollWidth > root.clientWidth
-      || root.scrollHeight > root.clientHeight || boxes.at(-1).right > 488
+  if (innerWidth !== 520 || innerHeight !== 320 || root.scrollWidth > root.clientWidth
+      || root.scrollHeight > root.clientHeight || boxes.at(-1).right > innerWidth - 12
       || boxes.some((box, index) => index && box.left < boxes[index - 1].right)) {
     throw new Error("固定窗口布局验证失败");
   }
@@ -408,6 +408,10 @@ async function smoke() {
       || state.voices.length !== 8 || state.confirmed.volume !== 2 || state.confirmed.speed !== 6
       || state.confirmed.pitch !== 9 || state.confirmed.voice_id !== 56
       || await rpc.open_external_url("file:///C:/Windows")) throw new Error("初始状态验证失败");
+  if (state.preferences.show_bluetooth_ports !== false) throw new Error("蓝牙串口默认过滤验证失败");
+  await rpc.set_show_bluetooth_ports(true);
+  if ((await rpc.get_initial_state()).preferences.show_bluetooth_ports !== true) throw new Error("蓝牙串口 RPC 验证失败");
+  await rpc.set_show_bluetooth_ports(false);
   const phrase = '引号 " / 反斜杠 ' + String.fromCharCode(92) + ' / 汉字';
   if (!await rpc.add_quick_phrase(phrase)
       || !(await rpc.get_initial_state()).preferences.quick_phrases.includes(phrase)
@@ -434,16 +438,16 @@ async function smoke() {
       || $("announce-error").textContent || notice.button.getAttribute("aria-label") !== "等待模块确认"
       || tickChanges.length) throw new Error("等待公告重复更新");
   verifyLayout();
-  topMenu(499, 249);
+  topMenu(innerWidth - 1, innerHeight - 1);
   const menu = $("settings").getBoundingClientRect();
-  if (menu.right > 500 || menu.bottom > 250) throw new Error("菜单越界");
+  if (menu.right > innerWidth || menu.bottom > innerHeight) throw new Error("菜单越界");
   closePopover();
   $("sound").disabled = false;
   openSound();
   if (!soundDrawer.classList.contains("open") || !$("workspace").inert) throw new Error("音色抽屉未打开");
   $("voice").click();
   const list = $("options").getBoundingClientRect();
-  if ($("options").childElementCount !== 8 || list.right > 500 || list.bottom > 250) throw new Error("音色选项布局错误");
+  if ($("options").childElementCount !== 8 || list.right > innerWidth || list.bottom > innerHeight) throw new Error("音色选项布局错误");
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
   verifyLayout();
   document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));

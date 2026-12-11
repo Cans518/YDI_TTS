@@ -2,40 +2,34 @@
 
 #include <windows.h>
 
-#include <limits>
-#include <memory>
+#include <utf8.h>
+
+#include <iterator>
 #include <string>
 #include <string_view>
 
 namespace ydi::win32::detail {
 
-struct CloseHandleDeleter {
-    void operator()(HANDLE handle) const { CloseHandle(handle); }
-};
-using UniqueHandle = std::unique_ptr<void, CloseHandleDeleter>;
-
 inline std::wstring widen(std::string_view value)
 {
-    if (value.empty() || value.size() > INT_MAX)
+    try {
+        std::wstring wide;
+        ::utf8::utf8to16(value.begin(), value.end(), std::back_inserter(wide));
+        return wide;
+    } catch (const ::utf8::exception&) {
         return {};
-    const auto size = static_cast<int>(value.size());
-    const auto count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), size, nullptr, 0);
-    std::wstring result(static_cast<std::size_t>(count), L'\0');
-    if (count && !MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), size, result.data(), count))
-        return {};
-    return result;
+    }
 }
 
 inline std::string utf8(std::wstring_view value)
 {
-    if (value.empty() || value.size() > INT_MAX)
+    try {
+        std::string encoded;
+        ::utf8::utf16to8(value.begin(), value.end(), std::back_inserter(encoded));
+        return encoded;
+    } catch (const ::utf8::exception&) {
         return {};
-    const auto size = static_cast<int>(value.size());
-    const auto count = WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), size, nullptr, 0, nullptr, nullptr);
-    std::string result(static_cast<std::size_t>(count), '\0');
-    if (count && !WideCharToMultiByte(CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), size, result.data(), count, nullptr, nullptr))
-        return {};
-    return result;
+    }
 }
 
 inline bool is_com_name(std::wstring_view name)

@@ -7,17 +7,24 @@ add_library(ydi_core STATIC
 )
 target_include_directories(ydi_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(ydi_core PUBLIC cxx_std_23)
+target_link_libraries(ydi_core PRIVATE glaze::glaze utf8cpp::utf8cpp)
+if(WIN32)
+    target_link_libraries(ydi_core PRIVATE WIL::WIL)
+endif()
 ydi_configure_target(ydi_core)
 
 if(WIN32 AND (YDI_BUILD_APP OR YDI_BUILD_TESTING))
+    find_package(asio CONFIG REQUIRED)
     add_library(ydi_win32 STATIC
         platform/win32_serial_port.cpp
         platform/win32_port_enumerator.cpp
         platform/win32_scheduler.cpp
         platform/win32_window_helper.cpp
     )
-    target_link_libraries(ydi_win32 PUBLIC ydi_core PRIVATE setupapi advapi32 dwmapi shell32 comctl32 ole32 uuid)
+    target_link_libraries(ydi_win32 PUBLIC ydi_core PRIVATE
+        asio::asio WIL::WIL utf8cpp::utf8cpp setupapi advapi32 dwmapi shell32 comctl32 ole32 uuid)
     target_compile_definitions(ydi_win32 PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    target_compile_definitions(ydi_win32 PRIVATE ASIO_STANDALONE _WIN32_WINNT=0x0A00)
     ydi_configure_target(ydi_win32)
 endif()
 
@@ -37,7 +44,8 @@ if(YDI_BUILD_APP)
     file(GLOB_RECURSE ydi_embedded_headers "${CMAKE_CURRENT_BINARY_DIR}/embedded/*.hpp")
     set_property(SOURCE app/saucer_host.cpp APPEND PROPERTY OBJECT_DEPENDS "${ydi_embedded_headers}")
     target_link_libraries(saucer_embedded PRIVATE saucer::saucer)
-    target_link_libraries(YDI_TTS PRIVATE ydi_win32 saucer::saucer saucer::embedded glaze::glaze shlwapi)
+    target_link_libraries(YDI_TTS PRIVATE ydi_win32 saucer::saucer saucer::embedded
+        glaze::glaze cxxopts::cxxopts utf8cpp::utf8cpp WIL::WIL shlwapi)
     ydi_configure_target(YDI_TTS)
 
     install(TARGETS YDI_TTS RUNTIME DESTINATION .)

@@ -21,6 +21,7 @@ struct UiPreferences {
     std::optional<int> window_y;
     bool remember_preferred_port = false;
     std::string preferred_port;
+    bool show_bluetooth_ports = false;
     std::vector<std::string> quick_phrases;
     std::vector<std::string> recent_history;
 
