@@ -15,6 +15,10 @@ else()
     set(VCPKG_MANIFEST_INSTALL OFF)
 endif()
 
+if(VCPKG_TARGET_TRIPLET STREQUAL "x64-windows-static")
+    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+endif()
+
 project(YDI_TTS VERSION 1.2.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)

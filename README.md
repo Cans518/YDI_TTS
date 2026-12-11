@@ -26,7 +26,7 @@
 
 应用采用 C++23 和 Saucer v8.0.5。核心库负责协议、事务与状态，Win32 层负责串口和窗口，Saucer 将宿主 RPC 接到 WebView2 的原生 HTML、CSS 和 ES Modules。界面资源通过 `saucer_embed` 编译进 EXE，构建前端无需 Node。运行环境需要 Microsoft Edge WebView2 Runtime。 [WebView2 运行环境](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
 
-在 Visual Studio 2022 x64 Developer PowerShell 中使用 MSVC 19.44 或更新版本、CMake 3.28.1 和 Ninja 1.11.1。初始化编译环境后，将 `VCPKG_ROOT` 指向已引导的 vcpkg 根目录。应用预设读取仓库的 manifest 和 overlay ports，使用 `x64-windows-static-md` 静态链接第三方库。
+在 Visual Studio 2022 x64 Developer PowerShell 中使用 MSVC 19.44 或更新版本、CMake 3.28.1 和 Ninja 1.11.1。初始化编译环境后，将 `VCPKG_ROOT` 指向已引导的 vcpkg 根目录。应用预设读取仓库的 manifest 和 overlay ports。`windows-x64-relwithdebinfo` 和 `windows-x64-debug` 使用 `x64-windows-static-md` 静态链接第三方库。
 
 ```powershell
 $env:VCPKG_ROOT = 'D:\vcpkg'
@@ -38,6 +38,20 @@ cmake --install build/vcpkg-app --prefix build/vcpkg-dist
 ```
 
 首次配置时，vcpkg 在构建目录内下载并安装依赖，也会按端口要求获取其构建工具。Glaze 9.1.0 的端口使用 vcpkg 提供的新版 CMake，应用预设仍可由 CMake 3.28.1 运行。调试构建使用 `windows-x64-debug`。只构建核心和 Win32 层的测试时，依次执行 `cmake --preset core-tests`、`cmake --build --preset core-tests` 和 `ctest --preset core-tests`，无需设置 `VCPKG_ROOT`。
+
+### 单文件绿色版
+
+`windows-x64-portable` 使用 `x64-windows-static` 构建 Release 版，将 VC++ 运行库（`/MT`）、WebView2Loader 和前端资源打包进 EXE。安装后可单独复制 `dist\YDI_TTS.exe` 并双击运行，系统仍需具备 Microsoft Edge WebView2 Runtime。
+
+```powershell
+$env:VCPKG_ROOT = 'D:\vcpkg'
+cmake --preset windows-x64-portable
+cmake --build build/portable
+ctest --test-dir build/portable --output-on-failure -V
+cmake --install build/portable --prefix dist
+```
+
+`dist/` 同时包含发布所需的 `LICENSE` 和 `licenses/`，整个目录由 Git 忽略。
 
 ## 演示与 PNG 截图
 
@@ -53,4 +67,4 @@ cmake --install build/vcpkg-app --prefix build/vcpkg-dist
 
 项目采用 GPL-3.0-only。字体、品牌图标与依赖的许可归属见 [第三方声明](resources/licenses/THIRD_PARTY.md)。
 
-发布时使用完整的 `build/vcpkg-dist` 目录，并按 GPLv3 提供与该二进制对应的源码及构建脚本。安装目录包含程序、GPLv3 全文及 `licenses/` 中从 vcpkg 安装目录收集的第三方许可和声明。
+发布时使用完整的安装目录（绿色版为 `dist/`），并按 GPLv3 提供与该二进制对应的源码及构建脚本。安装目录包含程序、GPLv3 全文及 `licenses/` 中从 vcpkg 安装目录收集的第三方许可和声明。
