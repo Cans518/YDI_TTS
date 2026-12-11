@@ -188,7 +188,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
       <main id="shell">
         <div id="workspace" :inert="drawerActive">
           <HeaderBar :state="state" @command="command" />
-          <section id="panel" aria-label="串口与播报" @contextmenu.stop.prevent>
+          <section id="panel" aria-label="串口与播报">
             <SerialRow v-model:open="portSelect" :state="state" :refresh-count="refreshCount" @command="command" />
             <SpeechComposer ref="composer" v-model:phrases="phrases" :state="state" :text="text" :validation="validation"
               :can-send="canSend" :sending="sending" @edit="edit" @compose="compose" @send="send" @sound="openSound"
@@ -198,8 +198,8 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
               :disabled="!state.can_operate" @change="setLevel(name, $event)" @apply="call('apply_' + name)" />
           </section>
           <ActionBar :operable="state.can_operate" :reading="state.operation === 'read_configuration'"
-            @command="command" @sound="openSound" @contextmenu.stop.prevent />
-          <NoticeFooter ref="footer" :notice="activeNotice" @contextmenu.stop.prevent />
+            @command="command" @sound="openSound" />
+          <NoticeFooter ref="footer" :notice="activeNotice" />
         </div>
       </main>
     </AppContextMenu>

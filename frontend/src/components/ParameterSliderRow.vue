@@ -1,7 +1,6 @@
 <script setup>
 import { Check } from 'lucide-vue-next'
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
-import Hint from './Hint.vue'
 
 defineProps({ label: String, value: Number, badge: String, tone: String, disabled: Boolean, showEndpoints: Boolean })
 const emit = defineEmits(['change', 'apply'])
@@ -19,11 +18,9 @@ const badges = { applied: '已设置', read: '已读取', none: '设置' }
           <i v-for="step in 5" :key="step" :class="{ reached: step <= value + 1 }"></i>
         </span>
       </SliderTrack>
-      <Hint :text="label + ' · 第 ' + (value + 1) + ' 档'">
-        <SliderThumb class="level-thumb" :aria-label="label" :aria-valuetext="'第 ' + (value + 1) + ' 档'">
-          {{ value + 1 }}
-        </SliderThumb>
-      </Hint>
+      <SliderThumb class="level-thumb" :aria-label="label" :aria-valuetext="'第 ' + (value + 1) + ' 档'">
+        {{ value + 1 }}
+      </SliderThumb>
     </SliderRoot>
     <div v-if="showEndpoints" class="level-endpoints flex justify-between" aria-hidden="true">
       <span>低</span><span>高</span>

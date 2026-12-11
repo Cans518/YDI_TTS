@@ -19,12 +19,12 @@ function drag(event) {
 </script>
 
 <template>
-  <header id="topbar" class="flex items-center gap-3" tabindex="-1" @mousedown="drag">
+  <header id="topbar" class="flex items-center gap-2.5" tabindex="-1" @mousedown="drag">
     <h1>长风 TTS 调试工具</h1>
     <div class="brand-links flex items-center gap-1">
       <Hint v-for="[label, icon, url] in links" :key="label" :text="label">
         <button class="glass icon-button" :aria-label="label" @click="emit('command', 'open_external_url', url)">
-          <img :src="icons + icon" alt="" width="16" height="16">
+          <img :src="icons + icon" alt="" width="15" height="15">
         </button>
       </Hint>
     </div>

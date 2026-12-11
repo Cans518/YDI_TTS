@@ -37,19 +37,23 @@ async function copy(hex) {
   const all = hex === undefined
   const ok = await (all ? props.call('copy_frame_log') : props.call('copy_frame_hex', hex)).catch(() => false)
   if (request !== copyRequest) return
-  result.value = ok ? (all ? '已复制全部收发帧。' : '已复制单帧十六进制。') : '无法访问剪贴板，请重试。'
-  if (all && ok) {
-    copiedAll.value = true
-    clearTimeout(resetTimer)
-    resetTimer = setTimeout(() => { copiedAll.value = false }, 1500)
-  }
+  showFeedback(ok ? (all ? '已复制全部收发帧' : '已复制此帧') : '复制失败，请重试', all && ok)
+}
+
+function showFeedback(message, all = false) {
+  clearTimeout(resetTimer)
+  copiedAll.value = all
+  result.value = message
+  resetTimer = setTimeout(() => {
+    copiedAll.value = false
+    result.value = ''
+  }, 1800)
 }
 
 async function clearFrames() {
+  const request = ++copyRequest
   await props.call('clear_frame_log')
-  clearTimeout(resetTimer)
-  copiedAll.value = false
-  result.value = '已清空收发帧。'
+  if (request === copyRequest) showFeedback('已清空收发帧')
 }
 </script>
 
@@ -70,7 +74,7 @@ async function clearFrames() {
               <button class="frame-row" type="button" @click="copy(frame.hex)">
                 <span class="frame-direction" :class="frame.direction">{{ frame.direction.toUpperCase() }}</span>
                 <time>{{ timestamp(frame.timestamp_ms) }}</time>
-                <code>{{ frame.hex }}</code>
+                <code :title="frame.hex">{{ frame.hex }}</code>
                 <Copy :size="11" class="frame-row-copy" />
                 <span class="sr-only">复制此帧</span>
               </button>
@@ -82,11 +86,11 @@ async function clearFrames() {
             <p>连接模块并执行硬件操作后，记录会显示在这里。</p>
           </div>
         </div>
-        <p class="frame-status" role="status">{{ result }}<span v-if="!result && frames.entries.length" aria-hidden="true">点击任意帧复制十六进制</span></p>
         <div class="drawer-actions flex justify-end gap-2">
-          <button class="glass copy-all mr-auto" :class="{ 'copy-success': copiedAll }" :disabled="!frames.entries.length"
+          <button class="glass copy-all" :class="{ 'copy-success': copiedAll }" :disabled="!frames.entries.length"
             @click="copy()"><template v-if="copiedAll">已复制 <Check :size="14" /></template>
             <template v-else><Copy :size="14" />复制全部</template></button>
+          <p class="frame-status" :class="{ 'sr-only': copiedAll }" role="status">{{ result }}</p>
           <button class="glass" :disabled="!frames.entries.length" @click="clearFrames"><Trash2 :size="14" />清空</button>
           <DialogClose class="tone teal">关闭</DialogClose>
         </div>

@@ -24,7 +24,7 @@ function onKey(event) {
 <template>
   <footer id="notice" ref="footer" class="notice flex items-center gap-2" :data-tone="page.tone"
     @pointerenter="schedule" @pointerleave="schedule" @focusin="schedule" @focusout="schedule">
-    <component :is="icons[page.tone]" :size="15" class="notice-icon shrink-0" />
+    <component :is="icons[page.tone]" :size="14" class="notice-icon shrink-0" />
     <button id="notice-pages" class="notice-pages flex min-w-0 flex-1 items-center gap-2" :aria-label="label"
       :data-paginated="pages.length > 1" @click="turn(1)" @keydown="onKey">
       <span ref="line" class="notice-line flex-1 min-w-0">

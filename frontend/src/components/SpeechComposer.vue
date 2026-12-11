@@ -24,7 +24,7 @@ const sendLabel = computed(() => props.sending && props.state.send_label === '�
         placeholder="请输入要播报的文字…" @input="emit('edit', $event.target.value)"
         @compositionstart="emit('compose', true)" @compositionend="emit('compose', false, $event.target.value)"
         @contextmenu.stop.prevent="open = true" />
-      <div class="composer-status flex items-center gap-2">
+      <div class="composer-status flex items-center gap-1.5">
         <button id="voice-badge" class="voice-badge" :disabled="!state.can_operate" aria-haspopup="dialog"
           :aria-label="'当前音色 ' + voice" @click="emit('sound', $event.currentTarget)">♪ {{ voice }}</button>
         <span id="bytes" class="byte-count">{{ validation?.text_error === 'unsupported' ? '不支持字符' :
@@ -40,8 +40,8 @@ const sendLabel = computed(() => props.sending && props.state.send_label === '�
         </Hint>
       </div>
       <button id="send" class="tone blue send" type="button" :disabled="!canSend" @click="emit('send')">
-        <Send v-if="sendLabel === '发送'" :size="14" />
-        <Loader2 v-else :size="14" class="send-spinner" />{{ sendLabel }}
+        <Send v-if="sendLabel === '发送'" :size="13" />
+        <Loader2 v-else :size="13" class="send-spinner" />{{ sendLabel }}
       </button>
       <div class="byte-meter" aria-hidden="true">
         <div :class="{ near: bytes > 425, invalid }" :style="{ width: invalid ? '100%' : (bytes ?? 0) / 5 + '%' }"></div>

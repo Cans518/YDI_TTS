@@ -14,14 +14,14 @@ const ports = computed(() => props.state.ports.map(port => ({
 </script>
 
 <template>
-  <div class="serial-row grid items-center gap-2">
+  <div class="serial-row grid items-center gap-2.5">
     <label for="port">串口</label>
     <AppSelect id="port" v-model:open="open" label="串口" :model-value="state.selected_port"
       :options="ports" placeholder="暂无串口" :disabled="state.connected || state.busy || !ports.length"
       @update:model-value="emit('command', 'select_port', $event)" />
     <Hint text="刷新串口 · F5">
-      <button id="refresh" class="glass icon-button rounded-full" aria-label="刷新串口" :disabled="state.busy"
-        @click="emit('command', 'refresh_ports')"><RefreshCw :key="refreshCount" :size="15"
+      <button id="refresh" class="glass icon-button" aria-label="刷新串口" :disabled="state.busy"
+        @click="emit('command', 'refresh_ports')"><RefreshCw :key="refreshCount" :size="14"
           :class="{ 'refresh-spin': refreshCount }" /></button>
     </Hint>
     <button class="tone" :class="state.connected ? 'red' : 'green'" :disabled="!state.connected && !state.can_open"
