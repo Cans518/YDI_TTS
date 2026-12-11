@@ -158,10 +158,8 @@ function onKey(event) {
 async function loadMedia() {
   const background = new Image()
   background.src = import.meta.env.BASE_URL + 'images/background.webp'
-  const [, font] = await Promise.all([background.decode(), document.fonts.load('16px WenKai', '长风 TTS'),
+  await Promise.all([background.decode(),
     ...Array.from(document.querySelectorAll('.brand-links img'), image => image.decode())])
-  await document.fonts.ready
-  if (!font.length || !background.naturalWidth) throw new Error('嵌入资源加载失败')
 }
 
 onMounted(async () => {
@@ -169,7 +167,7 @@ onMounted(async () => {
   await bridge.connect()
   await nextTick()
   await loadMedia()
-  await footer.value.measure()
+  footer.value.measure()
   const demo = state.value.app.demo_state
   if (demo.endsWith('sound-drawer')) openSound(document.getElementById('sound'))
   if (demo === 'frame-drawer') await openFrames()

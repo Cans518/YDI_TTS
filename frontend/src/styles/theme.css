@@ -1,14 +1,8 @@
 @import "tailwindcss" source("../");
 
-@font-face {
-  font-family: WenKai;
-  src: url("/fonts/LXGWWenKaiMonoGBScreen.ttf") format("truetype");
-  font-display: block;
-}
-
 :root {
   color-scheme: light;
-  font: 13px/1.25 WenKai, monospace;
+  font: 13px/1.25 "Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", system-ui, sans-serif;
   --ease: cubic-bezier(0.215, 0.61, 0.355, 1);
   --press: 80ms;
   --hint-time: 140ms;
@@ -389,10 +383,10 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .drawer-actions > * { min-width: 64px; min-height: 28px; padding-inline: 7px; }
 .frame-body { position: relative; min-height: 0; padding: 6px; border: 1px solid var(--border); border-radius: 9px; background: var(--field); }
 .frame-list { height: 100%; overflow: auto; user-select: text; }
-.frame-list li { display: grid; grid-template-columns: 26px 86px minmax(0, 1fr); gap: 6px; padding: 4px 2px; font: 11px/1.35 ui-monospace, monospace; }
+.frame-list li { display: grid; grid-template-columns: 26px 86px minmax(0, 1fr); gap: 6px; padding: 4px 2px; font: 11px/1.35 "Cascadia Mono", "Consolas", ui-monospace, monospace; }
 .frame-list li + li { border-top: 1px solid var(--border); }
 .frame-list time, .frame-empty, .frame-status { color: var(--muted); }
-.frame-list code { overflow-wrap: anywhere; }
+.frame-list code { font-family: inherit; overflow-wrap: anywhere; }
 .frame-direction { align-self: start; text-align: center; border-radius: 4px; }
 .frame-direction.tx { color: var(--blue-text); background: var(--blue); }
 .frame-direction.rx { color: var(--green-text); background: var(--green); }

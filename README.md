@@ -9,7 +9,7 @@
 3. 音量和语速各有五档，选档后点击对应的「设置」生效。点击当前音色或「音色音调」可打开音色抽屉，右键菜单可打开「硬件联调帧预览」。按 Esc 或点击遮罩可收起抽屉。
 4. 右键标题栏或窗口留白可切换「浅色（原版）」「暗夜松林」「跟随系统」，并调整置顶、记住上次串口和显示蓝牙串口等选项。点击输入框内的短语图标或右键输入框，可选用默认试音短语、收藏文本或回填最近播报记录。
 
-窗口固定为 500 × 292 逻辑像素。偏好、常用短语和历史保存在本地。音量、语速、音调和音色每次启动都恢复默认参数。
+窗口固定为 500 × 292 逻辑像素。界面优先使用微软雅黑 UI，帧日志优先使用 Cascadia Mono，均采用 Windows 系统字体。偏好、常用短语和历史保存在本地。音量、语速、音调和音色每次启动都恢复默认参数。
 
 | 快捷键 | 操作 |
 | --- | --- |
@@ -70,10 +70,10 @@ cmake --install build/portable --prefix dist
 (Start-Process -FilePath build/vcpkg-app/src/YDI_TTS.exe -ArgumentList '--demo-state=dark-sound-drawer','--screenshot=build/dark-sound-drawer.png' -Wait -PassThru).ExitCode
 ```
 
-`--screenshot` 等内嵌字体与界面就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
+`--screenshot` 等界面和图片资源就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
 
 ## 许可
 
-项目采用 GPL-3.0-only。字体、品牌图标与依赖的许可归属见 [第三方声明](resources/licenses/THIRD_PARTY.md)。
+项目采用 GPL-3.0-only。品牌图标与依赖的许可归属见 [第三方声明](resources/licenses/THIRD_PARTY.md)。
 
 发布时使用完整的安装目录（绿色版为 `dist/`），并按 GPLv3 提供与该二进制对应的源码及构建脚本。安装目录包含程序、GPLv3 全文及 `licenses/` 中收集的前后端第三方许可和声明。

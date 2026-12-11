@@ -24,10 +24,6 @@
 
 原图属于一点创绘。仓库记录了素材来源和加工过程，再分发授权待权利人确认。
 
-## 字体
-
-`LXGWWenKaiMonoGBScreen.ttf` 为 LXGW WenKai Mono GB Screen 1.510，采用 SIL Open Font License 1.1。完整许可及版权信息见 `font-OFL.txt`，来源为 [对应版本](https://github.com/lxgw/LxgwWenKai-Screen/tree/v1.510)。未修改字体文件。
-
 ## vcpkg 依赖
 
 内置端口使用 vcpkg 基线 `a883d1219da1209e38c5bec577673ae309788a89`。应用以 `x64-windows-static-md` 为目标，构建工具使用 `x64-windows`。

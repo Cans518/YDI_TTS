@@ -63,7 +63,6 @@ if(YDI_BUILD_APP)
     install(FILES "${PROJECT_SOURCE_DIR}/LICENSE" DESTINATION .)
     install(FILES
         "${PROJECT_SOURCE_DIR}/resources/licenses/THIRD_PARTY.md"
-        "${PROJECT_SOURCE_DIR}/resources/licenses/font-OFL.txt"
         "${PROJECT_SOURCE_DIR}/resources/licenses/remixicon-LICENSE.txt"
         DESTINATION licenses)
     install(DIRECTORY "${ydi_frontend_dist}/licenses/" DESTINATION licenses/frontend)

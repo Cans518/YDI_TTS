@@ -57,8 +57,7 @@ export function useNoticeCarousel(notice, line, footer) {
     schedule()
   }
 
-  async function measure() {
-    await document.fonts.ready
+  function measure() {
     if (!line.value) return
     const style = getComputedStyle(line.value)
     canvas.font = style.fontSize + ' ' + style.fontFamily
