@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>长风 TTS · 模块调试工具</title>
+<style>
+  @font-face { font-family: WenKai; src: url("fonts/LXGWWenKaiMonoGBScreen.ttf") format("truetype"); }
+  :root { color-scheme: light; color: #20372b; background: #fffefa; font-family: WenKai, monospace; }
+  :root[data-theme="dark"] { color-scheme: dark; color: #e2eae3; background: #19251f; }
+  body { margin: 0; }
+  header { height: 34px; display: flex; align-items: center; justify-content: space-between; padding-inline: 12px; }
+  button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
+  main { margin: 10px 12px; padding: 24px 18px; border-radius: 12px; background: url("images/background.webp") center / cover; }
+  main div { color: #20372b; background: #fffefae8; padding: 12px; border-radius: 8px; }
+  h1 { font-size: 20px; margin: 0 0 8px; }
+  p { margin: 0; }
+</style>
+<header>
+  <span>长风 TTS</span>
+  <div><button id="min" aria-label="最小化">−</button><button id="close" aria-label="关闭">×</button></div>
+</header>
+<main><div><h1>模块调试工具</h1><p id="status" role="status">正在初始化…</p></div></main>
+<script>
+  const rpc = window.saucer.exposed;
+  const status = document.querySelector("#status");
+  function render(state) {
+    document.documentElement.dataset.theme = state.resolved_theme;
+    status.textContent = state.notice;
+  }
+  window.__YDI_ON_STATE__ = render;
+  document.querySelector("header").addEventListener("mousedown", event => {
+    if (event.button === 0 && !event.target.closest("button")) rpc.start_window_drag();
+  });
+  document.querySelector("#min").onclick = () => rpc.minimize_window();
+  document.querySelector("#close").onclick = () => rpc.close_app();
+
+  async function launch() {
+    const image = new Image();
+    image.src = "images/background.webp";
+    const [, font, state] = await Promise.all([
+      image.decode(), document.fonts.load("16px WenKai", "长风 TTS"), rpc.get_initial_state()
+    ]);
+    if (!image.naturalWidth || font.length !== 1) throw new Error("嵌入资源加载失败");
+    render(state);
+    if (state.app.smoke_test) {
+      const frames = await rpc.get_frame_log();
+      if (!Array.isArray(frames.entries) || state.app.version !== "1.2.1" || state.voices.length !== 8
+          || state.confirmed.volume !== 2 || state.confirmed.speed !== 6 || state.confirmed.pitch !== 9
+          || state.confirmed.voice_id !== 56 || innerWidth !== 500 || innerHeight !== 250
+          || await rpc.open_external_url("file:///C:/Windows")) throw new Error("初始状态验证失败");
+      const phrase = '引号 " / 反斜杠 \\ / 汉字';
+      if (!await rpc.add_quick_phrase(phrase)
+          || !(await rpc.get_initial_state()).preferences.quick_phrases.includes(phrase)
+          || !await rpc.remove_quick_phrase(phrase)) throw new Error("短语 RPC 验证失败");
+    }
+    await rpc.ui_ready();
+  }
+  launch().catch(error => { status.textContent = String(error); });
+</script>
+</html>

@@ -7,8 +7,40 @@ add_library(ydi_core STATIC
 )
 target_include_directories(ydi_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_features(ydi_core PUBLIC cxx_std_23)
-set_property(TARGET ydi_core PROPERTY CXX_SCAN_FOR_MODULES OFF)
+ydi_configure_target(ydi_core)
+
+if(WIN32 AND (YDI_BUILD_APP OR YDI_BUILD_TESTING))
+    add_library(ydi_win32 STATIC
+        platform/win32_serial_port.cpp
+        platform/win32_port_enumerator.cpp
+        platform/win32_scheduler.cpp
+        platform/win32_window_helper.cpp
+    )
+    target_link_libraries(ydi_win32 PUBLIC ydi_core PRIVATE setupapi advapi32 dwmapi shell32 comctl32 ole32 uuid)
+    target_compile_definitions(ydi_win32 PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)
+    ydi_configure_target(ydi_win32)
+endif()
 
 if(YDI_BUILD_APP)
-    message(FATAL_ERROR "The Saucer desktop app is scheduled for Batch 2")
+    add_executable(YDI_TTS WIN32
+        app/main.cpp
+        app/bridge_state.cpp
+        app/saucer_host.cpp
+        ../resources/app.rc
+    )
+    target_include_directories(YDI_TTS PRIVATE "${PROJECT_SOURCE_DIR}/resources")
+    # Saucer's public native() header includes WebView2.h from its private NuGet target.
+    get_target_property(saucer_build_dir saucer BINARY_DIR)
+    target_include_directories(YDI_TTS SYSTEM PRIVATE
+        "${saucer_build_dir}/nuget/packages/Microsoft.Web.WebView2.${saucer_webview2_version}/build/native/include")
+    target_compile_definitions(YDI_TTS PRIVATE YDI_VERSION="${PROJECT_VERSION}")
+    file(GLOB_RECURSE ydi_assets CONFIGURE_DEPENDS "${PROJECT_SOURCE_DIR}/assets/*")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ydi_assets})
+    saucer_embed("${PROJECT_SOURCE_DIR}/assets"
+        DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/embedded")
+    file(GLOB_RECURSE ydi_embedded_headers "${CMAKE_CURRENT_BINARY_DIR}/embedded/*.hpp")
+    set_property(SOURCE app/saucer_host.cpp APPEND PROPERTY OBJECT_DEPENDS "${ydi_embedded_headers}")
+    target_link_libraries(saucer_embedded PRIVATE saucer::saucer)
+    target_link_libraries(YDI_TTS PRIVATE ydi_win32 saucer::saucer saucer::embedded)
+    ydi_configure_target(YDI_TTS)
 endif()
