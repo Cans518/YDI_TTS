@@ -55,6 +55,18 @@
 
 许可另有标注的依照各包原始许可。其余开源包采用 MIT License。`cmake --install` 从 `vcpkg_installed` 收集编入程序的库、Saucer 所用的标准库配置和资源生成脚本的完整版权及许可文本，随发布包交付。启用测试时也收录独立的 doctest 许可文本。
 
+## 前端依赖
+
+| 项目 | 用途 | 许可 |
+| --- | --- | --- |
+| [Vue 3](https://github.com/vuejs/core/blob/main/LICENSE) | 响应式界面 | MIT |
+| [Reka UI](https://github.com/unovue/reka-ui/blob/v2/LICENSE) | 界面交互原语 | MIT |
+| [Tailwind CSS v4](https://github.com/tailwindlabs/tailwindcss/blob/main/LICENSE) | CSS 样式 | MIT |
+| [Lucide](https://lucide.dev/license) | 界面图标 | ISC，Feather 部分采用 MIT |
+| [Vite](https://github.com/vitejs/vite/blob/main/LICENSE.md) | 构建工具 | MIT |
+
+`frontend/package-lock.json` 记录完整的依赖版本。Vite 生成已打包 JavaScript 库的许可汇总，Tailwind CSS 的完整许可一并导出。`cmake --install` 将这两份声明放入发布目录的 `licenses/frontend/`。
+
 ## Microsoft Edge WebView2
 
 程序静态链接 Microsoft.Web.WebView2 SDK 1.0.4370.26 的 `WebView2LoaderStatic.lib`。SDK 随附的 `LICENSE.txt` 和 `NOTICE.txt` 收录在发布包的 `licenses/WebView2/`。运行时由 Microsoft 提供并适用其运行时许可。 [SDK 包与许可证](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) · [WebView2 运行时分发](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
