@@ -8,7 +8,7 @@ defineProps({ text: String })
   <TooltipRoot>
     <TooltipTrigger as-child><slot /></TooltipTrigger>
     <TooltipPortal>
-      <TooltipContent class="hint" :side-offset="5" :collision-padding="8">{{ text }}</TooltipContent>
+      <TooltipContent class="hint" :side-offset="6" :collision-padding="8">{{ text }}</TooltipContent>
     </TooltipPortal>
   </TooltipRoot>
 </template>

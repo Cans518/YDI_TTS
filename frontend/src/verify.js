@@ -27,8 +27,14 @@ export function verifyLayout() {
   const items = [...top.querySelectorAll('h1, .brand-links, .connection, .micro')]
   check(innerWidth === 500 && innerHeight === 292 && root.scrollWidth <= root.clientWidth
     && root.scrollHeight <= root.clientHeight, '固定窗口布局验证失败')
-  check(top.querySelectorAll('.micro').length === 2 && items.every((item, i) => inViewport(item)
+  const controls = [...top.querySelectorAll('.micro')]
+  check(controls.length === 3 && controls[2] === element('close-app')
+    && controls.every(control => bounds(control).width === 24 && bounds(control).height === 24)
+    && items.every((item, i) => inViewport(item)
     && (!i || bounds(item).left >= bounds(items[i - 1]).right)), '顶栏布局验证失败')
+  const actions = [...root.querySelectorAll('.action-bar > button')]
+  check(actions.length === 3 && /^测试连接\/音色音调\/(读取配置|读取中)$/.test(actions.map(button => button.textContent.trim()).join('/'))
+    && actions.every(button => Math.abs(bounds(button).width - bounds(actions[0]).width) < 1), '底部操作栏布局验证失败')
   const rows = [...document.querySelectorAll('#panel > *, .action-bar, #notice')]
   check(rows.every((row, i) => inViewport(row) && row.scrollWidth <= row.clientWidth
     && (!i || bounds(row).top >= bounds(rows[i - 1]).bottom)), '主界面行布局验证失败')
@@ -101,6 +107,7 @@ export async function runSmoke({ bridge, showMenu, notice }) {
   element('phrases').click()
   await waitFor(() => document.querySelector('.phrase-text'), '常用短语未打开')
   check(document.querySelectorAll('.phrase-text').length === 3, '默认试音短语数量错误')
+  await waitFor(() => inViewport(document.querySelector('.phrase-panel')), '短语浮层越界')
   key(document.activeElement, 'Escape')
   await waitFor(() => !document.querySelector('.phrase-panel'), 'Esc 未关闭常用短语')
 
@@ -114,14 +121,17 @@ export async function runSmoke({ bridge, showMenu, notice }) {
   sound.disabled = false
   sound.focus()
   sound.click()
-  await waitFor(() => inViewport(element('sound-drawer')) && document.activeElement === element('voice'), '音色抽屉未取得焦点')
+  await waitFor(() => inViewport(element('sound-drawer')) && document.activeElement.matches('#voices [aria-checked="true"]'), '音色抽屉未取得焦点')
   check(workspace.inert, '抽屉打开时主界面未锁定')
-  key(element('voice'), 'ArrowDown')
-  await waitFor(() => inViewport(document.querySelector('[role="listbox"]')), '音色选项越界')
-  check(document.querySelectorAll('[role="option"]').length === 8, '音色选项数量错误')
-  key(document.activeElement, 'Escape')
-  await waitFor(() => !document.querySelector('[role="listbox"]'), 'Esc 未关闭音色选项')
-  check(element('sound-drawer') && workspace.inert, 'Esc 同时关闭了音色抽屉')
+  const radios = [...element('voices').querySelectorAll('[role="radio"]')]
+  check(radios.length === 8 && radios.every(inViewport), '音色卡片布局验证失败')
+  const selected = document.activeElement
+  const nextRadio = radios[(radios.indexOf(selected) + 1) % radios.length]
+  key(selected, 'ArrowRight')
+  await waitFor(() => document.activeElement === nextRadio, '音色方向键导航失败')
+  document.dispatchEvent(new KeyboardEvent('keyup', { key: 'ArrowRight', bubbles: true }))
+  radios[3].click()
+  await waitFor(() => radios[3].getAttribute('aria-checked') === 'true', '音色直选失败')
   key(document.activeElement, 'Escape')
   await waitFor(() => !workspace.inert && document.activeElement === sound, '抽屉关闭后焦点未归还')
   sound.click()

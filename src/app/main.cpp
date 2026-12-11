@@ -32,9 +32,9 @@ void console_output(std::string_view message)
     }
 }
 
-constexpr std::array<std::string_view, 9> DemoStates{
+constexpr std::array<std::string_view, 10> DemoStates{
     "ready", "connected", "read-config", "speech-wait", "sound-drawer", "frame-drawer",
-    "dark-connected", "dark-sound-drawer", "context-menu"
+    "phrases-popover", "dark-connected", "dark-sound-drawer", "context-menu"
 };
 
 }
@@ -72,7 +72,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         if (parsed.count("help")) {
             console_output(cli.help() + "\r\n"
                 "Demo states: ready, connected, read-config, speech-wait, sound-drawer, "
-                "frame-drawer, dark-connected, dark-sound-drawer, context-menu\r\n");
+                "frame-drawer, phrases-popover, dark-connected, dark-sound-drawer, context-menu\r\n");
             return 0;
         }
         if (parsed.count("version")) {

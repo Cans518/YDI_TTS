@@ -64,7 +64,7 @@ cmake --install build/portable --prefix dist
 
 ## 演示与 PNG 截图
 
-演示态使用软件串口代替实体模块，适合检查布局、主题和操作状态。支持 `ready`、`connected`、`read-config`、`speech-wait`、`sound-drawer`、`frame-drawer`、`dark-connected`、`dark-sound-drawer` 和 `context-menu`。
+演示态使用软件串口代替实体模块，适合检查布局、主题和操作状态。支持 `ready`、`connected`、`read-config`、`speech-wait`、`sound-drawer`、`frame-drawer`、`phrases-popover`、`dark-connected`、`dark-sound-drawer` 和 `context-menu`。
 
 ```powershell
 (Start-Process -FilePath build/vcpkg-app/src/YDI_TTS.exe -ArgumentList '--demo-state=dark-sound-drawer','--screenshot=build/dark-sound-drawer.png' -Wait -PassThru).ExitCode

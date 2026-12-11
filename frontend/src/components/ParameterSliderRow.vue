@@ -1,4 +1,5 @@
 <script setup>
+import { Check } from 'lucide-vue-next'
 import { SliderRange, SliderRoot, SliderThumb, SliderTrack } from 'reka-ui'
 import Hint from './Hint.vue'
 
@@ -29,7 +30,7 @@ const badges = { applied: '已设置', read: '已读取', none: '设置' }
     </div>
     <output v-else>{{ value + 1 }} / 5</output>
     <button v-if="badge" class="tone" :class="tone" :disabled="disabled" @click="emit('apply')">
-      {{ badges[badge] }}
+      <Check v-if="badge !== 'none'" :size="12" />{{ badges[badge] }}
     </button>
   </div>
 </template>

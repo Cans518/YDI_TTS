@@ -98,6 +98,10 @@ UiPreferences initial_preferences(const std::filesystem::path& path, std::string
         values.theme = Theme::Dark;
     if (demo == "context-menu")
         values.remember_preferred_port = true;
+    if (demo == "phrases-popover") {
+        values.quick_phrases = {"请注意，设备即将启动。", "系统自检完成，可以开始作业。"};
+        values.record_speech("欢迎使用长风语音模块，当前串口连接正常。");
+    }
     return values;
 }
 
@@ -357,9 +361,12 @@ private:
                 if (IsWindowVisible(hwnd) && GetClientRect(hwnd, &rect)
                     && rect.right == MulDiv(win32::WindowHelper::Width, dpi, 96)
                     && rect.bottom == MulDiv(win32::WindowHelper::Height, dpi, 96)
-                    && window_->decorations() == saucer::window::decoration::none && !window_->resizable())
+                    && window_->decorations() == saucer::window::decoration::none && !window_->resizable()) {
                     exit_code_ = 0;
-                window_->close();
+                    view_.execute("document.getElementById('close-app').click()");
+                } else {
+                    window_->close();
+                }
             });
         } else {
             scheduler_.cancel(watchdog_);
@@ -394,9 +401,9 @@ private:
         window_->close();
     }
 
-    bool copy_frame_log()
+    bool copy_to_clipboard(std::string_view utf8)
     {
-        const auto text = win32::detail::widen(controller_.frame_log().copy_text());
+        const auto text = win32::detail::widen(utf8);
         if (text.empty())
             return false;
         const auto size = (text.size() + 1) * sizeof(wchar_t);
@@ -435,7 +442,7 @@ private:
     void setup_demo()
     {
         const auto& demo = options_.demo_state;
-        if (demo.empty() || demo == "ready" || demo == "context-menu")
+        if (demo.empty() || demo == "ready" || demo == "context-menu" || demo == "phrases-popover")
             return;
         controller_.open_port();
         if (demo == "read-config")
@@ -517,7 +524,11 @@ private:
         });
         view_.expose("clear_recent_history", [this] { controller_.clear_recent_history(); });
         view_.expose("get_frame_log", [this] { return serialize_frames(controller_.frame_log()); });
-        view_.expose("copy_frame_log", [this] { return copy_frame_log(); });
+        view_.expose("copy_frame_log", [this] { return copy_to_clipboard(controller_.frame_log().copy_text()); });
+        view_.expose("copy_frame_hex", [this](const std::string& hex) {
+            // Copy the displayed bytes even if the live log has since rolled over.
+            return hex.find_first_not_of("0123456789ABCDEF ") == std::string::npos && copy_to_clipboard(hex);
+        });
         view_.expose("clear_frame_log", [this] { controller_.clear_frame_log(); });
         view_.expose("start_window_drag", [this] { dispatch_([this] { window_->start_drag(); }); });
         view_.expose("minimize_window", [this] { dispatch_([this] { native_.minimize(); }); });

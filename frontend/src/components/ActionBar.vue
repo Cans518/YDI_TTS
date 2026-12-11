@@ -1,12 +1,12 @@
 <script setup>
-import { Activity, AudioLines, ClipboardList, Power } from 'lucide-vue-next'
+import { Activity, AudioLines, ClipboardList } from 'lucide-vue-next'
 
 defineProps({ operable: Boolean, reading: Boolean })
 const emit = defineEmits(['command', 'sound'])
 </script>
 
 <template>
-  <nav class="action-bar grid grid-cols-4 gap-2" aria-label="操作">
+  <nav class="action-bar grid grid-cols-3 gap-2" aria-label="硬件操作">
     <button class="tone amber" :disabled="!operable" @click="emit('command', 'test_connection')">
       <Activity :size="14" />测试连接
     </button>
@@ -15,6 +15,5 @@ const emit = defineEmits(['command', 'sound'])
     <button class="tone teal" :disabled="!operable" @click="emit('command', 'read_configuration')">
       <ClipboardList :size="14" />{{ reading ? '读取中' : '读取配置' }}
     </button>
-    <button class="tone red" @click="emit('command', 'close_app')"><Power :size="14" />关闭程序</button>
   </nav>
 </template>

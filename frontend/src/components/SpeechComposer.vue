@@ -1,6 +1,6 @@
 <script setup>
 import { computed, useTemplateRef } from 'vue'
-import { Send, X } from 'lucide-vue-next'
+import { Loader2, Send, X } from 'lucide-vue-next'
 import { voiceName } from '../composables/useBridge.js'
 import Hint from './Hint.vue'
 import PhrasesPopover from './PhrasesPopover.vue'
@@ -14,6 +14,7 @@ defineExpose({ input })
 const invalid = computed(() => ['unsupported', 'too_long'].includes(props.validation?.text_error))
 const bytes = computed(() => props.validation?.encoded_bytes)
 const voice = computed(() => voiceName(props.state.voices, props.state.confirmed_sound.voice_id))
+const sendLabel = computed(() => props.sending && props.state.send_label === '发送' ? '准备中' : props.state.send_label)
 </script>
 
 <template>
@@ -39,7 +40,8 @@ const voice = computed(() => voiceName(props.state.voices, props.state.confirmed
         </Hint>
       </div>
       <button id="send" class="tone blue send" type="button" :disabled="!canSend" @click="emit('send')">
-        <Send :size="14" />{{ sending && state.send_label === '发送' ? '准备中' : state.send_label }}
+        <Send v-if="sendLabel === '发送'" :size="14" />
+        <Loader2 v-else :size="14" class="send-spinner" />{{ sendLabel }}
       </button>
       <div class="byte-meter" aria-hidden="true">
         <div :class="{ near: bytes > 425, invalid }" :style="{ width: invalid ? '100%' : (bytes ?? 0) / 5 + '%' }"></div>

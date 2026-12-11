@@ -22,8 +22,8 @@ const drawer = ref('')
 const drawerClosing = ref(false)
 const phrases = ref(false)
 const portSelect = ref(false)
-const voiceSelect = ref(false)
 const menu = ref(false)
+const refreshCount = ref(0)
 let drawerAnchor
 const drawerActive = computed(() => Boolean(drawer.value) || drawerClosing.value)
 const soundOpen = computed({ get: () => drawer.value === 'sound', set: value => { if (!value) closeDrawer() } })
@@ -78,6 +78,7 @@ function command(method, ...args) {
     rpc.start_window_drag().catch(console.error)
     return
   }
+  if (method === 'refresh_ports') refreshCount.value++
   return call(method, ...args)
 }
 
@@ -133,10 +134,10 @@ function onKey(event) {
   if (event.isComposing || composing.value || event.keyCode === 229 || !state.value) return
   if (event.key === 'F5') {
     event.preventDefault()
-    if (!event.repeat && !state.value.busy) call('refresh_ports')
+    if (!event.repeat && !state.value.busy) command('refresh_ports')
     return
   }
-  if (drawerActive.value || phrases.value || portSelect.value || voiceSelect.value || menu.value || event.defaultPrevented) return
+  if (drawerActive.value || phrases.value || portSelect.value || menu.value || event.defaultPrevented) return
   const input = composer.value.input
   if (event.ctrlKey && event.key.toLowerCase() === 'l') {
     event.preventDefault()
@@ -171,6 +172,7 @@ onMounted(async () => {
   const demo = state.value.app.demo_state
   if (demo.endsWith('sound-drawer')) openSound(document.getElementById('sound'))
   if (demo === 'frame-drawer') await openFrames()
+  if (demo === 'phrases-popover') phrases.value = true
   if (demo === 'context-menu') showMenu(document.getElementById('topbar'), 350, 32)
   await nextTick()
   if (state.value.app.smoke_test) await runSmoke({ bridge, showMenu, notice })
@@ -187,7 +189,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
         <div id="workspace" :inert="drawerActive">
           <HeaderBar :state="state" @command="command" />
           <section id="panel" aria-label="串口与播报" @contextmenu.stop.prevent>
-            <SerialRow v-model:open="portSelect" :state="state" @command="command" />
+            <SerialRow v-model:open="portSelect" :state="state" :refresh-count="refreshCount" @command="command" />
             <SpeechComposer ref="composer" v-model:phrases="phrases" :state="state" :text="text" :validation="validation"
               :can-send="canSend" :sending="sending" @edit="edit" @compose="compose" @send="send" @sound="openSound"
               @fill="fill" @command="command" @favorite="favorite" />
@@ -202,7 +204,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
       </main>
     </AppContextMenu>
     <template v-if="state">
-      <SoundDrawer v-model:open="soundOpen" v-model:select-open="voiceSelect" :state="state" @apply="applySound"
+      <SoundDrawer v-model:open="soundOpen" :state="state" @apply="applySound"
         @restore="restoreDrawerFocus" />
       <FrameDrawer v-model:open="frameOpen" :frames="frames" :offset="state.clock_offset_ms" :call="call"
         @restore="restoreDrawerFocus" />

@@ -1,5 +1,5 @@
 <script setup>
-import { Minus, Pin } from 'lucide-vue-next'
+import { Minus, Pin, X } from 'lucide-vue-next'
 import Hint from './Hint.vue'
 import { clock } from '../composables/useBridge.js'
 
@@ -28,7 +28,7 @@ function drag(event) {
         </button>
       </Hint>
     </div>
-    <div class="ml-auto flex items-center gap-1.5">
+    <div class="window-controls ml-auto flex items-center gap-1.5">
       <Hint :text="state.last_module_response_ms === null ? state.connection_detail :
         '最近响应时间 ' + clock.format(state.clock_offset_ms + state.last_module_response_ms)">
         <span id="connection" class="connection" :data-connected="state.connected" tabindex="0">
@@ -45,6 +45,10 @@ function drag(event) {
         <button class="glass icon-button micro" aria-label="最小化" @click="emit('command', 'minimize_window')">
           <Minus :size="14" />
         </button>
+      </Hint>
+      <Hint text="关闭程序">
+        <button id="close-app" class="glass icon-button micro close-button" aria-label="关闭程序"
+          @click="emit('command', 'close_app')"><X :size="14" /></button>
       </Hint>
     </div>
   </header>

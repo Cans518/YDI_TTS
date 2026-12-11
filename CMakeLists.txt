@@ -16,9 +16,8 @@ endif()
 if(YDI_BUILD_TESTING)
     list(APPEND VCPKG_MANIFEST_FEATURES tests)
 endif()
-# Keep vcpkg's writable directories under the project build directory.
+# Isolate build trees and packages while reusing the vcpkg download cache.
 list(APPEND VCPKG_INSTALL_OPTIONS
-    "--downloads-root=${CMAKE_BINARY_DIR}/vcpkg-cache/downloads"
     "--x-buildtrees-root=${CMAKE_BINARY_DIR}/vcpkg-cache/buildtrees"
     "--x-packages-root=${CMAKE_BINARY_DIR}/vcpkg-cache/packages")
 list(REMOVE_DUPLICATES VCPKG_INSTALL_OPTIONS)

@@ -26,7 +26,7 @@ function onKey(event) {
     @pointerenter="schedule" @pointerleave="schedule" @focusin="schedule" @focusout="schedule">
     <component :is="icons[page.tone]" :size="15" class="notice-icon shrink-0" />
     <button id="notice-pages" class="notice-pages flex min-w-0 flex-1 items-center gap-2" :aria-label="label"
-      @click="turn(1)" @keydown="onKey">
+      :data-paginated="pages.length > 1" @click="turn(1)" @keydown="onKey">
       <span ref="line" class="notice-line flex-1 min-w-0">
         <Transition name="notice-page">
           <span class="notice-page" :key="page.tone === 'busy' ? 'busy' : page.text">{{ page.text }}</span>
