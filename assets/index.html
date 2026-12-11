@@ -1,61 +1,147 @@
 <!doctype html>
-<html lang="zh-CN">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>长风 TTS · 模块调试工具</title>
-<style>
-  @font-face { font-family: WenKai; src: url("fonts/LXGWWenKaiMonoGBScreen.ttf") format("truetype"); }
-  :root { color-scheme: light; color: #20372b; background: #fffefa; font-family: WenKai, monospace; }
-  :root[data-theme="dark"] { color-scheme: dark; color: #e2eae3; background: #19251f; }
-  body { margin: 0; }
-  header { height: 34px; display: flex; align-items: center; justify-content: space-between; padding-inline: 12px; }
-  button { font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; }
-  main { margin: 10px 12px; padding: 24px 18px; border-radius: 12px; background: url("images/background.webp") center / cover; }
-  main div { color: #20372b; background: #fffefae8; padding: 12px; border-radius: 8px; }
-  h1 { font-size: 20px; margin: 0 0 8px; }
-  p { margin: 0; }
-</style>
-<header>
-  <span>长风 TTS</span>
-  <div><button id="min" aria-label="最小化">−</button><button id="close" aria-label="关闭">×</button></div>
-</header>
-<main><div><h1>模块调试工具</h1><p id="status" role="status">正在初始化…</p></div></main>
-<script>
-  const rpc = window.saucer.exposed;
-  const status = document.querySelector("#status");
-  function render(state) {
-    document.documentElement.dataset.theme = state.resolved_theme;
-    status.textContent = state.notice;
-  }
-  window.__YDI_ON_STATE__ = render;
-  document.querySelector("header").addEventListener("mousedown", event => {
-    if (event.button === 0 && !event.target.closest("button")) rpc.start_window_drag();
-  });
-  document.querySelector("#min").onclick = () => rpc.minimize_window();
-  document.querySelector("#close").onclick = () => rpc.close_app();
+<html lang="zh-CN" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self'; script-src 'self'">
+  <title>长风 TTS 调试工具</title>
+  <link rel="stylesheet" href="styles/tokens.css">
+  <link rel="stylesheet" href="styles/main.css">
+  <link rel="stylesheet" href="styles/overlays.css">
+  <script type="module" src="scripts/app.js"></script>
+</head>
+<body>
+  <div id="shell">
+    <svg class="definitions" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+      <symbol id="i-pin" viewBox="0 0 24 24"><path d="m12 3 9 9-3 1-4 4v3l-3-3-5 5-1-1 5-5-3-3h3l4-4z"/></symbol>
+      <symbol id="i-min" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 5v5h-5M20 10a8 8 0 1 0-.4 6"/></symbol>
+      <symbol id="i-phrases" viewBox="0 0 24 24"><path d="M5 4h14v12H9l-4 4zM8 8h8M8 12h5"/></symbol>
+      <symbol id="i-clear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="currentColor" stroke="none"/><path d="m8 8 8 8m0-8-8 8" stroke="var(--field)"/></symbol>
+    </svg>
+    <div id="workspace">
+      <header id="topbar">
+        <h1>长风 TTS 调试工具</h1>
+        <div class="brand-links" aria-label="品牌链接">
+          <button class="glass" data-link="https://b23.tv/CDQRwvy" data-hint="哔哩哔哩" aria-label="哔哩哔哩"><img src="icons/bilibili.svg" alt=""></button>
+          <button class="glass" data-link="https://e.tb.cn/h.jRnbds15GKTB5Bl?tk=wADl61XJYpV" data-hint="淘宝店铺" aria-label="淘宝店铺"><img src="icons/taobao.svg" alt=""></button>
+          <button class="glass" data-link="https://ydich.cn/" data-hint="一点创绘官网" aria-label="一点创绘官网"><img src="icons/ydich.png" alt=""></button>
+        </div>
+        <div class="window-status">
+          <span id="bytes" class="badge">0/500 字节</span>
+          <span id="connection" class="badge" tabindex="0" data-hint="串口未打开"><i></i><span id="connected-label">未连接</span></span>
+          <button id="pin" class="glass micro" aria-label="置顶" aria-pressed="false" data-hint="窗口置顶"><svg><use href="#i-pin"/></svg></button>
+          <button id="minimize" class="glass micro" aria-label="最小化" data-hint="最小化"><svg><use href="#i-min"/></svg></button>
+        </div>
+      </header>
 
-  async function launch() {
-    const image = new Image();
-    image.src = "images/background.webp";
-    const [, font, state] = await Promise.all([
-      image.decode(), document.fonts.load("16px WenKai", "长风 TTS"), rpc.get_initial_state()
-    ]);
-    if (!image.naturalWidth || font.length !== 1) throw new Error("嵌入资源加载失败");
-    render(state);
-    if (state.app.smoke_test) {
-      const frames = await rpc.get_frame_log();
-      if (!Array.isArray(frames.entries) || state.app.version !== "1.2.1" || state.voices.length !== 8
-          || state.confirmed.volume !== 2 || state.confirmed.speed !== 6 || state.confirmed.pitch !== 9
-          || state.confirmed.voice_id !== 56 || innerWidth !== 500 || innerHeight !== 250
-          || await rpc.open_external_url("file:///C:/Windows")) throw new Error("初始状态验证失败");
-      const phrase = '引号 " / 反斜杠 \\ / 汉字';
-      if (!await rpc.add_quick_phrase(phrase)
-          || !(await rpc.get_initial_state()).preferences.quick_phrases.includes(phrase)
-          || !await rpc.remove_quick_phrase(phrase)) throw new Error("短语 RPC 验证失败");
-    }
-    await rpc.ui_ready();
-  }
-  launch().catch(error => { status.textContent = String(error); });
-</script>
+      <main id="panel">
+        <div class="port-row">
+          <label id="port-label" for="port">串口</label>
+          <button id="port" class="select" aria-labelledby="port-label port-value" aria-haspopup="listbox" aria-expanded="false" aria-controls="options"><span id="port-value">暂无串口</span></button>
+          <button id="refresh" class="glass" aria-label="刷新串口" data-hint="刷新串口 · F5"><svg><use href="#i-refresh"/></svg></button>
+          <button id="toggle-port" class="tone green">打开串口</button>
+        </div>
+        <div class="control-row">
+          <div class="text-field">
+            <input id="text" type="text" aria-label="播报文本" placeholder="请输入要播报的文字…" autocomplete="off" spellcheck="false">
+            <button id="phrases" class="inline-icon" aria-label="常用短语与最近历史" aria-haspopup="dialog" aria-expanded="false" data-hint="常用短语与最近历史"><svg><use href="#i-phrases"/></svg></button>
+            <button id="clear-text" class="inline-icon" aria-label="清空文本" data-hint="清空文本"><svg><use href="#i-clear"/></svg></button>
+          </div>
+          <button id="send" class="tone blue" data-hint="发送文本 · 回车或 Ctrl+Enter">发送</button>
+        </div>
+        <div class="control-row">
+          <div class="level-row">
+            <span id="volume-label">音量</span>
+            <div id="volume" class="slider" role="slider" tabindex="0" aria-labelledby="volume-label" aria-valuemin="1" aria-valuemax="5"></div>
+            <output id="volume-value">1 / 5</output>
+          </div>
+          <button id="apply-volume" class="tone purple" aria-label="设置音量" data-hint="设置音量">设置</button>
+        </div>
+        <div class="control-row">
+          <div class="level-row">
+            <span id="speed-label">语速</span>
+            <div id="speed" class="slider" role="slider" tabindex="0" aria-labelledby="speed-label" aria-valuemin="1" aria-valuemax="5"></div>
+            <output id="speed-value">1 / 5</output>
+          </div>
+          <button id="apply-speed" class="tone teal" aria-label="设置语速" data-hint="设置语速">设置</button>
+        </div>
+      </main>
+
+      <nav class="actions" aria-label="模块操作">
+        <button id="test" class="tone amber">测试连接</button>
+        <button id="sound" class="tone purple" aria-haspopup="dialog">音色音调</button>
+        <button id="read" class="tone teal">读取配置</button>
+        <button id="close" class="tone red">关闭程序</button>
+      </nav>
+
+      <footer id="notice" data-tone="info">
+        <svg class="activity" viewBox="0 0 20 20" aria-hidden="true">
+          <circle class="indicator-ring" cx="10" cy="10" r="7"/>
+          <path class="indicator-icon success-mark" d="m6.6 10 2.3 2.4 4.6-5"/>
+          <path class="indicator-icon info-mark" d="M10 6.2v4.5m0 2.6v.1"/>
+          <circle class="indicator-icon spin" cx="10" cy="10" r="7" pathLength="360" stroke-dasharray="245 115"/>
+        </svg>
+        <button id="notice-pages" aria-label="提示信息，点击翻页">
+          <span id="notice-line" aria-hidden="true"></span><span id="notice-count" aria-hidden="true"></span>
+        </button>
+        <span class="signature">一点创绘 · Mzee</span>
+      </footer>
+    </div>
+
+    <div id="shade" aria-hidden="true"></div>
+    <section id="sound-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="sound-title" inert>
+      <div class="drawer-heading">
+        <h2 id="sound-title">音色与音调</h2><output id="pitch-value" class="badge">音调 4 / 5</output>
+      </div>
+      <p>选择声音与高低，点击设置后一起生效。</p>
+      <div class="voice-row">
+        <label id="voice-label" for="voice">音色</label>
+        <button id="voice" class="select" aria-labelledby="voice-label voice-value" aria-haspopup="listbox" aria-expanded="false" aria-controls="options"><span id="voice-value"></span></button>
+      </div>
+      <div class="pitch-row">
+        <span id="pitch-label">音调</span><span>低</span>
+        <div id="pitch" class="slider" role="slider" tabindex="0" aria-labelledby="pitch-label" aria-valuemin="1" aria-valuemax="5"></div>
+        <span>高</span>
+      </div>
+      <div class="drawer-actions">
+        <button id="cancel-sound" class="glass">取消</button><button id="apply-sound" class="tone blue">设置</button>
+      </div>
+    </section>
+
+    <section id="frame-drawer" class="drawer" role="dialog" aria-modal="true" aria-labelledby="frame-title" inert>
+      <div class="drawer-heading">
+        <h2 id="frame-title">收发帧预览</h2>
+        <div>
+          <button id="copy-frames" class="glass">复制</button>
+          <button id="clear-frames" class="glass">清空</button>
+          <button id="close-frames" class="glass" aria-label="关闭收发帧预览">×</button>
+        </div>
+      </div>
+      <p id="frame-status" role="status" hidden></p>
+      <ol id="frame-list" aria-label="串口收发记录" tabindex="0"></ol>
+    </section>
+
+    <div id="options" class="popover" role="listbox" hidden></div>
+    <div id="settings" class="popover" role="menu" aria-label="轻设置" hidden>
+      <button role="menuitemradio" data-theme-mode="light">浅色（原版）</button>
+      <button role="menuitemradio" data-theme-mode="dark">暗夜松林</button>
+      <button role="menuitemradio" data-theme-mode="system">跟随系统</button>
+      <hr>
+      <button id="remember" role="menuitemcheckbox">记住上次串口</button>
+      <button id="menu-pin" role="menuitemcheckbox">窗口置顶</button>
+      <hr>
+      <button id="show-frames" role="menuitem">硬件联调帧预览</button>
+      <button id="menu-refresh" role="menuitem">刷新串口<span>F5</span></button>
+    </div>
+    <section id="phrase-panel" class="popover" role="dialog" aria-labelledby="phrase-title" hidden>
+      <div class="phrase-heading"><h2 id="phrase-title">常用短语</h2><button id="add-phrase" class="glass">收藏当前文本</button></div>
+      <ul id="favorites"></ul>
+      <div class="phrase-heading"><h2>最近历史</h2><button id="clear-history" class="glass">清空历史</button></div>
+      <ul id="history"></ul>
+    </section>
+    <div id="hint" role="tooltip"></div>
+    <div id="announce" class="sr-only" aria-live="assertive" aria-atomic="true"></div>
+  </div>
+</body>
 </html>

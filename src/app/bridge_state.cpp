@@ -55,7 +55,8 @@ Array voices(const UiState& state)
 
 }
 
-Json serialize_state(const UiState& state, bool dark, std::string_view demo_state, bool smoke_test)
+Json serialize_state(const UiState& state, bool dark, std::string_view demo_state, bool smoke_test,
+                     Milliseconds clock_offset)
 {
     Array ports;
     for (const auto& port : state.ports)
@@ -72,6 +73,7 @@ Json serialize_state(const UiState& state, bool dark, std::string_view demo_stat
     return Object{
         {"app", Object{{"version", Version}, {"title", Title}, {"demo_state", demo_state}, {"smoke_test", smoke_test}}},
         {"resolved_theme", dark ? "dark" : "light"},
+        {"clock_offset_ms", clock_offset},
         {"ports", std::move(ports)},
         {"selected_port", state.selected_port},
         {"connected_port", state.connected_port},
@@ -87,6 +89,8 @@ Json serialize_state(const UiState& state, bool dark, std::string_view demo_stat
         {"operation", operations[static_cast<unsigned>(state.operation)]},
         {"speech_wait", std::move(speech_wait)},
         {"confirmed", configuration(state.confirmed)},
+        {"confirmed_sound", Object{{"voice_id", state.confirmed.voice_id},
+                                   {"pitch_level", nearest_level(state.confirmed.pitch, PitchValues)}}},
         {"submitted", state.submitted ? configuration(*state.submitted) : Json{}},
         {"volume", level(state.volume)},
         {"speed", level(state.speed)},

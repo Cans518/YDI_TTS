@@ -48,7 +48,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         for (int i = 1; i < count; ++i) {
             const std::wstring_view arg(args[i]);
             if (arg == L"--help") {
-                console_output("YDI_TTS [--help] [--version] [--smoke-test] [--demo-state=<state>]\r\n"
+                console_output("YDI_TTS [--help] [--version] [--smoke-test] [--demo-state=<state>] "
+                               "[--screenshot=<path.png>]\r\n"
                                "Demo states: ready, connected, read-config, speech-wait, sound-drawer, "
                                "frame-drawer, dark-connected, dark-sound-drawer, context-menu\r\n");
                 return 0;
@@ -65,6 +66,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
                     console_output("Unknown demo state. Run --help.\r\n");
                     return 2;
                 }
+            } else if (arg.starts_with(L"--screenshot=") && arg.size() > 13) {
+                options.screenshot = arg.substr(13);
             } else {
                 console_output("Unknown argument. Run --help.\r\n");
                 return 2;

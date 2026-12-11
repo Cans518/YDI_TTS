@@ -22,6 +22,11 @@
 
 `LXGWWenKaiMonoGBScreen.ttf` 为 LXGW WenKai Mono GB Screen 1.510，采用 SIL Open Font License 1.1。完整许可及版权信息见 `font-OFL.txt`，来源为 [对应版本](https://github.com/lxgw/LxgwWenKai-Screen/tree/v1.510)。未修改字体文件。
 
-## Qt
+## Saucer 和 Glaze
 
-发布包使用 Qt 6.8.2 的 Core、Gui、Widgets、SerialPort、Svg，以及 Linux/macOS 的 Core5Compat。Qt 库与插件遵循其 GPL/LGPL 许可，随附 `qt-LGPL-3.0.txt` 和项目 GPL-3.0 文本。构建与对应源码获取方式见项目文档 `docs/dependencies.md`。
+- Saucer v8.0.5 由 Saucer 项目维护，采用 MIT License。静态资源生成工具 saucer/embed v1.1.1 同样采用 MIT License。 [Saucer 许可](https://github.com/saucer/saucer/blob/v8.0.5/LICENSE) · [embed 许可](https://github.com/saucer/embed/blob/v1.1.1/LICENSE)
+- Glaze v7.0.2 由 Stephen Berry 等贡献者维护，采用 MIT License，用于宿主 RPC 的 JSON 序列化。 [Glaze 许可](https://github.com/stephenberry/glaze/blob/v7.0.2/LICENSE)
+
+## Microsoft Edge WebView2
+
+Saucer 使用 Microsoft.Web.WebView2 SDK 1.0.3650.58。SDK 及其加载器遵循包内的 `LICENSE.txt` 和 `NOTICE.txt`。运行时由 Microsoft 提供并适用其运行时许可。 [SDK NuGet 包与许可证](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58) · [WebView2 运行时分发](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
