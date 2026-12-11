@@ -25,10 +25,13 @@ export function verifyLayout() {
   const root = document.documentElement
   const top = element('topbar')
   const items = [...top.querySelectorAll('h1, .brand-links, .connection, .micro')]
-  check(innerWidth === 520 && innerHeight === 320 && root.scrollWidth <= root.clientWidth
+  check(innerWidth === 500 && innerHeight === 292 && root.scrollWidth <= root.clientWidth
     && root.scrollHeight <= root.clientHeight, '固定窗口布局验证失败')
   check(top.querySelectorAll('.micro').length === 2 && items.every((item, i) => inViewport(item)
     && (!i || bounds(item).left >= bounds(items[i - 1]).right)), '顶栏布局验证失败')
+  const rows = [...document.querySelectorAll('#panel > *, .action-bar, #notice')]
+  check(rows.every((row, i) => inViewport(row) && row.scrollWidth <= row.clientWidth
+    && (!i || bounds(row).top >= bounds(rows[i - 1]).bottom)), '主界面行布局验证失败')
 }
 
 export async function runSmoke({ bridge, showMenu, notice }) {
@@ -73,9 +76,9 @@ export async function runSmoke({ bridge, showMenu, notice }) {
   const workspace = element('workspace')
   check(!key(document.body, 'l', { ctrlKey: true }) && document.activeElement === composer
     && composer.selectionStart === 0 && composer.selectionEnd === composer.value.length, 'Ctrl+L 验证失败')
-  check(key(composer, 'Enter', { shiftKey: true }) && key(composer, 'Enter', { isComposing: true })
-    && key(composer, 'Enter', { keyCode: 229 }) && !key(composer, 'Enter', { ctrlKey: true, repeat: true }),
-  '播报快捷键验证失败')
+  check(composer instanceof HTMLInputElement && composer.type === 'text'
+    && !key(composer, 'Enter', { repeat: true }) && !key(composer, 'Enter', { ctrlKey: true, repeat: true })
+    && key(composer, 'Enter', { isComposing: true }) && key(composer, 'Enter', { keyCode: 229 }), '播报快捷键验证失败')
 
   element('phrases').click()
   await waitFor(() => document.querySelector('.phrase-text'), '常用短语未打开')

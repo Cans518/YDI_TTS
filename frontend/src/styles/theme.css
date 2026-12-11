@@ -160,18 +160,19 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .connection[data-connected="true"] i { background: currentColor; }
 
 #panel {
+  --command-width: 82px;
   display: grid;
-  grid-template-rows: 29px 76px 28px 28px;
+  grid-template-rows: 29px 55px 28px 28px;
   align-content: space-between;
   min-width: 0;
-  padding: 9px 11px;
+  padding: 8px 10px;
   border: 1px solid var(--outline);
   border-radius: 14px;
   background: var(--card);
   backdrop-filter: blur(10px);
   box-shadow: inset 0 1px 0 var(--outline), 0 3px 12px var(--shadow);
 }
-.serial-row { grid-template-columns: 33px minmax(0, 1fr) 28px 84px; }
+.serial-row { grid-template-columns: 32px minmax(0, 1fr) 28px var(--command-width); }
 .serial-row .tone { height: 27px; }
 #refresh { width: 28px; height: 28px; border-radius: 50%; }
 .select-trigger {
@@ -187,12 +188,12 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .select-trigger:disabled { color: var(--muted); background: var(--disabled); }
 .select-trigger > :first-child { min-width: 0; }
 
-.composer { grid-template-columns: minmax(0, 1fr) 84px; }
+.composer { grid-template-columns: minmax(0, 1fr) var(--command-width); }
 .text-well {
   position: relative;
   display: grid;
   grid-template-rows: minmax(0, 1fr) 24px;
-  padding: 4px 7px 4px 9px;
+  padding: 3px 7px 4px 9px;
   border: 1px solid var(--border);
   border-radius: 10px;
   background: var(--field);
@@ -201,7 +202,7 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 }
 .text-well:focus-within { border-color: var(--accent); }
 .text-well.invalid { border-color: var(--invalid-border); }
-#text { width: 100%; resize: none; padding-top: 2px; outline: 0; line-height: 19px; user-select: text; }
+#text { width: 100%; min-width: 0; outline: 0; line-height: 19px; user-select: text; }
 #text::placeholder { color: var(--muted); }
 .composer-tools { border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent); }
 .composer-button { width: 22px; height: 20px; color: var(--muted); border-radius: 5px; }
@@ -215,11 +216,11 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 .byte-meter > div { height: 100%; background: var(--track-end); transition: width 120ms var(--ease); }
 .byte-meter .near { background: light-dark(#b28236, #e1b968); }
 .byte-meter .invalid { background: var(--invalid-border); }
-.send { flex-direction: column; gap: 4px; border-radius: 10px; font-size: 15px; }
+.send { border-radius: 10px; font-size: 15px; }
 .send:disabled { opacity: .7; }
 
-.level-row { grid-template-columns: 33px minmax(0, 1fr) 42px; }
-.level-row.with-apply { grid-template-columns: 33px minmax(0, 1fr) 42px 70px; }
+.level-row { grid-template-columns: 32px minmax(0, 1fr) 38px; }
+.level-row.with-apply { grid-template-columns: 32px minmax(0, 1fr) 38px 66px; }
 .level-row.with-endpoints { grid-template-columns: 33px minmax(0, 1fr); row-gap: 2px; }
 .level-endpoints { grid-column: 2; margin-inline: 4px; color: var(--muted); font-size: 11px; }
 .level-row output { text-align: center; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -352,9 +353,9 @@ h1 { font-size: 17px; color: var(--title); font-weight: 600; white-space: nowrap
 @keyframes drawer-out { to { transform: translateX(100%); } }
 @keyframes shade-in { from { opacity: 0; } }
 @keyframes shade-out { to { opacity: 0; } }
-.sound-drawer { width: 332px; grid-template-rows: auto auto minmax(0, 1fr); align-items: start; }
+.sound-drawer { width: 316px; grid-template-rows: auto auto minmax(0, 1fr); align-items: start; }
 .sound-drawer .drawer-actions { align-self: end; }
-.frame-drawer { width: 376px; grid-template-rows: 30px minmax(0, 1fr) 14px auto; gap: 7px; }
+.frame-drawer { width: 360px; grid-template-rows: 30px minmax(0, 1fr) 14px auto; gap: 7px; }
 .drawer-title { display: flex; align-items: center; gap: 8px; font-size: 17px; color: var(--title); }
 .drawer-title svg { color: var(--accent); }
 .drawer-description { margin-top: 6px; color: var(--muted); font-size: 12px; }

@@ -17,9 +17,9 @@ const voice = computed(() => voiceName(props.state.voices, props.state.confirmed
 </script>
 
 <template>
-  <div class="composer grid min-w-0 gap-2.5">
+  <div class="composer grid min-w-0 gap-2">
     <div class="text-well min-w-0" :class="{ invalid }">
-      <textarea id="text" ref="input" :value="text" rows="2" aria-label="播报文本" :aria-invalid="invalid"
+      <input id="text" ref="input" type="text" :value="text" aria-label="播报文本" :aria-invalid="invalid"
         placeholder="请输入要播报的文字…" @input="emit('edit', $event.target.value)"
         @compositionstart="emit('compose', true)" @compositionend="emit('compose', false, $event.target.value)"
         @contextmenu.stop.prevent="open = true" />

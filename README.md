@@ -5,16 +5,15 @@
 ## 使用
 
 1. 连接模块，选择对应串口并点击「打开串口」。串口采用 115200 / 8N1。
-2. 输入最多 500 GBK 字节的文本，按回车或点击「发送」。等待模块确认时仍可编辑下一段文本。
+2. 在单行文本框中输入最多 500 GBK 字节，按回车或点击「发送」。等待模块确认时仍可编辑下一段文本。
 3. 音量和语速各有五档，选档后点击对应的「设置」生效。点击当前音色或「音色音调」可打开音色抽屉，右键菜单可打开「硬件联调帧预览」。按 Esc 或点击遮罩可收起抽屉。
 4. 右键标题栏或窗口留白可切换「浅色（原版）」「暗夜松林」「跟随系统」，并调整置顶、记住上次串口和显示蓝牙串口等选项。点击输入框内的短语图标或右键输入框，可选用默认试音短语、收藏文本或回填最近播报记录。
 
-偏好、常用短语和历史保存在本地。音量、语速、音调和音色每次启动都恢复默认参数。
+窗口固定为 500 × 292 逻辑像素。偏好、常用短语和历史保存在本地。音量、语速、音调和音色每次启动都恢复默认参数。
 
 | 快捷键 | 操作 |
 | --- | --- |
-| Enter | 在文本框中发送，输入法组字期间交由输入法处理 |
-| Shift+Enter | 在文本框中换行 |
+| Enter | 在单行文本框中发送 |
 | Ctrl+Enter | 发送播报 |
 | Ctrl+L | 聚焦并全选文本 |
 | F5 | 刷新串口 |
@@ -22,6 +21,8 @@
 | 方向键、Home、End | 调整已聚焦滑块 |
 | 左右方向键、空格 | 翻阅底栏提示 |
 | Alt+F4 | 关闭窗口 |
+
+输入法组字期间，回车交由输入法处理。
 
 ## 构建与测试
 
@@ -69,7 +70,7 @@ cmake --install build/portable --prefix dist
 (Start-Process -FilePath build/vcpkg-app/src/YDI_TTS.exe -ArgumentList '--demo-state=dark-sound-drawer','--screenshot=build/dark-sound-drawer.png' -Wait -PassThru).ExitCode
 ```
 
-`--screenshot` 等内嵌字体与界面就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化，窗口固定为 520 × 320 逻辑像素。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
+`--screenshot` 等内嵌字体与界面就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
 
 ## 许可
 

@@ -60,10 +60,11 @@ function focusText(select = false) {
 }
 
 async function fill(value) {
-  edit(value)
+  const singleLine = value.replace(/\r\n?|\n/g, ' ')
+  edit(singleLine)
   await nextTick()
   focusText()
-  composer.value.input.setSelectionRange(value.length, value.length)
+  composer.value.input.setSelectionRange(singleLine.length, singleLine.length)
 }
 
 function compose(active, value) {
@@ -140,7 +141,7 @@ function onKey(event) {
   if (event.ctrlKey && event.key.toLowerCase() === 'l') {
     event.preventDefault()
     focusText(true)
-  } else if (event.key === 'Enter' && !event.shiftKey && (event.ctrlKey || event.target === input)) {
+  } else if (event.key === 'Enter' && (event.ctrlKey || event.target === input)) {
     event.preventDefault()
     if (!event.repeat) send()
   } else if (event.key === 'ContextMenu' || (event.shiftKey && event.key === 'F10')) {
