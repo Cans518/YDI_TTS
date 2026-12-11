@@ -79,7 +79,7 @@ export function verifyLayout() {
 export async function runSmoke({ bridge, showMenu, notice }) {
   const { rpc, state } = bridge
   const config = state.value.confirmed
-  check(Array.isArray((await rpc.get_frame_log()).entries) && /^\d+\.\d+\.\d+$/.test(state.value.app.version)
+  check(Array.isArray((await rpc.get_frame_log()).entries) && /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/.test(state.value.app.version)
     && state.value.voices.length === 8 && config.volume === 2 && config.speed === 6 && config.pitch === 9
     && config.voice_id === 56 && !await rpc.open_external_url('file:///C:/Windows'), '初始状态验证失败')
   check(!state.value.preferences.show_bluetooth_ports, '蓝牙串口默认过滤验证失败')

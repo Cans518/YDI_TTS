@@ -41,7 +41,7 @@ if(YDI_BUILD_APP)
         ../resources/app.rc
     )
     target_include_directories(ydi_app PRIVATE "${PROJECT_SOURCE_DIR}/resources")
-    target_compile_definitions(ydi_app PUBLIC YDI_VERSION="${PROJECT_VERSION}")
+    target_compile_definitions(ydi_app PUBLIC YDI_VERSION="${YDI_DISPLAY_VERSION}")
     file(GLOB_RECURSE ydi_assets CONFIGURE_DEPENDS "${ydi_frontend_dist}/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ydi_assets})
     set(content_dir "${CMAKE_CURRENT_BINARY_DIR}/embedded/saucer/embedded/files")
