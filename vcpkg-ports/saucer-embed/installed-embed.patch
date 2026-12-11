@@ -1,0 +1,23 @@
+--- a/cmake/embed.cmake
++++ b/cmake/embed.cmake
+@@ -1,12 +1,12 @@
+-cmake_policy(SET CMP0174 NEW)
++if(POLICY CMP0174)
++    cmake_policy(SET CMP0174 NEW)
++endif()
+
+-file(READ "${CMAKE_CURRENT_SOURCE_DIR}/data/mimes.txt" MIME_DATA)
+-string(REPLACE "\n" ";" MIME_LIST "${MIME_DATA}")
+-
+-set(_EMBED_ROOT       "${CMAKE_CURRENT_SOURCE_DIR}"      CACHE PATH "Embed Root"  FORCE)
+-set(_EMBED_SCRIPT     "${_EMBED_ROOT}/cmake/embed.cmake" CACHE PATH "Script Path" FORCE)
+-set(_EMBED_DATA_DIR   "${_EMBED_ROOT}/data"              CACHE PATH "Data Path"   FORCE)
+-set(_EMBED_MIME_DATA  ${MIME_LIST}                       CACHE PATH "Mime Data"   FORCE)
++get_filename_component(_EMBED_ROOT "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
++set(_EMBED_SCRIPT "${CMAKE_CURRENT_LIST_FILE}")
++set(_EMBED_DATA_DIR "${_EMBED_ROOT}/data")
++file(READ "${_EMBED_DATA_DIR}/mimes.txt" MIME_DATA)
++string(REPLACE "\n" ";" _EMBED_MIME_DATA "${MIME_DATA}")
+
+ function(embed_message LEVEL MESSAGE)
+     message(${LEVEL} "embed: ${MESSAGE}")

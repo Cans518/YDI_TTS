@@ -1,6 +1,8 @@
 * text=auto eol=lf
-*.png binary
+*.ps1 text eol=crlf
+*.bat text eol=crlf
+*.cmd text eol=crlf
 *.ico binary
-*.icns binary
+*.png binary
+*.webp binary
 *.ttf binary
-*.pdf binary

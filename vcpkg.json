@@ -1,0 +1,39 @@
+{
+  "name": "ydi-tts",
+  "version-semver": "2.0.0-saucer.1",
+  "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89",
+  "dependencies": [
+    "glaze",
+    "utfcpp"
+  ],
+  "default-features": [
+    "app",
+    "platform",
+    "tests"
+  ],
+  "features": {
+    "app": {
+      "description": "Windows desktop application",
+      "dependencies": [
+        "cxxopts",
+        "saucer",
+        "webview2-sdk",
+        {
+          "name": "saucer-embed",
+          "host": true
+        }
+      ]
+    },
+    "platform": {
+      "description": "Windows serial and scheduling adapters",
+      "dependencies": [
+        "asio",
+        "wil"
+      ]
+    },
+    "tests": {
+      "description": "Unit and workflow tests",
+      "dependencies": ["doctest"]
+    }
+  }
+}

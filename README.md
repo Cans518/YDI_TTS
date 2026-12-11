@@ -1,152 +1,89 @@
-<div align="center">
-  <img src="resources/icons/cn.ydich.tts.png" alt="长风 TTS 应用图标" width="112">
-  <h1>长风 TTS</h1>
-  <p>轻巧的串口语音合成调试工具 · 输入文字，调好声音，一键播报</p>
-  <p>
-    <a href="https://github.com/Cans518/YDI_TTS/actions/workflows/build.yml"><img src="https://github.com/Cans518/YDI_TTS/actions/workflows/build.yml/badge.svg" alt="Build and package"></a>
-    <img src="https://img.shields.io/badge/C%2B%2B-17-00599C?logo=cplusplus&amp;logoColor=white" alt="C++17">
-    <img src="https://img.shields.io/badge/Qt-6.5%2B-41CD52?logo=qt&amp;logoColor=white" alt="Qt 6.5+">
-    <img src="https://img.shields.io/badge/CMake-3.19%2B-064F8C?logo=cmake&amp;logoColor=white" alt="CMake 3.19+">
-    <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="License: GPL-3.0-only"></a>
-  </p>
-  <p>
-    <a href="https://github.com/Cans518/YDI_TTS/releases/latest">下载应用</a> ·
-    <a href="#界面预览">界面预览</a> ·
-    <a href="#快速上手">快速上手</a> ·
-    <a href="#开发与构建">开发与构建</a> ·
-    <a href="https://github.com/Cans518/YDI_TTS/issues">反馈问题</a>
-  </p>
-</div>
+# 长风 TTS 调试工具
 
-长风 TTS 是面向长风 TTS 串口模块的桌面调试工具，基于 **Qt 6 Widgets 与 C++17** 开发。连接模块后，即可发送中文文本、试听不同音色、调整声音参数和读取模块配置，适合语音播报项目的开发与调试。
+长风 TTS 是一点创绘语音模块的 Windows 串口调试工具。可以发送 GBK 文本播报、测试连接、设置音量和语速、合并设置音色与音调，以及回读模块配置。
 
-## 功能亮点
+## 使用
 
-- 🔊 **文字播报**：输入文本即可发送，实时显示字节数，支持回车快捷播报。
-- 🎚️ **声音调节**：五档音量、语速和音调，搭配八种音色，覆盖男声、女声、童声与特殊音色。
-- 🔌 **设备连接**：自动检测串口插拔，支持手动刷新与连接测试。
-- 📥 **配置读取**：一键查看模块当前音量、语速、音色和音调。
-- ✨ **轻巧界面**：500 × 250 紧凑窗口，浅色玻璃面板、霞鹜文楷字体与柔和动画。
-- 🖥️ **跨平台**：支持 Windows、Linux 与 macOS，Windows 提供单文件便携版。
+1. 连接模块，选择对应串口并点击「打开串口」。串口采用 115200 / 8N1。
+2. 在单行文本框中输入最多 500 GBK 字节，按回车或点击「发送」。等待模块确认时仍可编辑下一段文本。
+3. 音量和语速各有五档，选档后点击对应的「设置」生效。点击当前音色或「音色音调」可打开音色抽屉，右键菜单可打开「硬件联调帧预览」。按 Esc 或点击遮罩可收起抽屉。
+4. 右键标题栏或窗口留白可切换「浅色（原版）」「暗夜松林」「跟随系统」，并调整置顶、记住上次串口和显示蓝牙串口等选项。点击输入框内的短语图标或右键输入框，可选用默认试音短语、收藏文本或回填最近播报记录。
 
-## 界面预览
+窗口固定为 560 × 274 逻辑像素。界面优先使用微软雅黑 UI，帧日志优先使用 Cascadia Mono，均采用 Windows 系统字体。偏好、常用短语和历史保存在本地。音量、语速、音调和音色每次启动都恢复默认参数。
 
-<p align="center">
-  <img src="docs/images/main-window.png" alt="主窗口：连接串口、发送文本以及调整音量和语速" width="750">
-  <br><em>主窗口 · 文本播报与声音调节</em>
-</p>
-
-<table>
-  <tr>
-    <th width="42%">音色与音调</th>
-    <th width="58%">读取模块配置</th>
-  </tr>
-  <tr>
-    <td align="center"><img src="docs/images/sound-settings.png" alt="声音设置面板：选择音色并调整音调" width="320"></td>
-    <td align="center"><img src="docs/images/read-configuration.png" alt="读取配置后的主窗口，显示模块音量、语速、音调和音色" width="500"></td>
-  </tr>
-</table>
-
-截图来自应用界面运行测试，使用模拟串口展示连接、设置与配置读取状态。[截图来源与更新方法](docs/images/README.md)。
-
-## 下载
-
-前往 [Releases](https://github.com/Cans518/YDI_TTS/releases/latest) 下载对应平台的发布包。
-
-| 平台 | 格式 | 使用方式 |
-| --- | --- | --- |
-| Windows x86_64 | 单文件 EXE | 下载后直接运行 |
-| Linux x86_64 | AppImage | 赋予执行权限后运行，适用于 Ubuntu 22.04 / glibc 2.35 或更新系统 |
-| macOS arm64 / x86_64 | DMG | 按芯片架构选择，将应用拖入 Applications；首次打开说明随包附带 |
-
-Linux 串口访问权限、macOS 首次启动和平台打包步骤见 [跨平台打包](docs/packaging.md)。
-
-## 快速上手
-
-准备好 TTS 模块和 USB 串口连接，安装对应 USB 串口驱动后启动应用。
-
-1. **连接设备**：选择串口，点击 **打开串口**，再用 **测试连接** 检查模块响应。
-2. **发送文本**：输入要播报的内容，点击 **发送** 或按 `Enter`。
-3. **调整声音**：拖动音量、语速滑块，点击对应的 **设置**；在 **音色音调** 面板中选择声音与音调后一起设置。
-4. **查看配置**：点击 **读取配置**，将模块当前参数显示到界面中。
-
-文本采用 GBK 编码，每次最多 **500 字节**，界面会即时提示字符与长度。应用在本次运行中保留已确认的声音设置，重新启动使用默认值。
-
-| 快捷操作 | 用途 |
+| 快捷键 | 操作 |
 | --- | --- |
-| `Enter` / `Ctrl + Enter` | 发送文本 |
-| `F5` | 刷新串口列表 |
-| `Esc` | 收起声音设置面板 |
-| 方向键 / `Home` / `End` | 调整已聚焦的滑块 |
-| 拖动顶部标题区域 | 移动窗口 |
-| `Alt + F4` | 退出应用 |
+| Enter | 在单行文本框中发送 |
+| Ctrl+Enter | 发送播报 |
+| Ctrl+L | 聚焦并全选文本 |
+| F5 | 刷新串口 |
+| Esc | 关闭当前菜单、短语浮层或抽屉 |
+| 方向键、Home、End | 调整已聚焦滑块 |
+| 左右方向键、空格 | 翻阅底栏提示 |
+| Alt+F4 | 关闭窗口 |
 
-## 开发与构建
+输入法组字期间，回车交由输入法处理。
 
-使用 **C++17**、**CMake 3.19+** 和 **Qt 6.5+**。Qt 组件包括 Core、Widgets、SerialPort、Svg，运行测试还需 Test；Linux/macOS 另需 Core5Compat。
+## 构建与测试
 
-### Windows
+应用采用 C++23 和 Saucer v8.0.5。核心库负责协议、事务与状态，Win32 层负责串口和窗口，Saucer 将宿主 RPC 接到 WebView2 中的 Vue 3 界面。前端用 Vite 构建，使用 Reka UI、Tailwind CSS v4 和 Lucide 图标。Vite 将品牌资源从 `assets/` 原样拷贝到 `frontend/dist/`，再由 `saucer_embed` 编译进 EXE。运行时只需 Microsoft Edge WebView2 Runtime，网页资源全部从内嵌同源地址加载。 [WebView2 运行环境](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
 
-安装 PowerShell 7、Qt 和 MinGW 工具链后，在项目根目录运行：
+在 Visual Studio 2022 x64 Developer PowerShell 中使用 MSVC 19.44 或更新版本、CMake 3.28.1 和 Ninja 1.11.1。初始化编译环境后，将 `VCPKG_ROOT` 指向已引导的 vcpkg 根目录。应用预设读取仓库的 manifest 和 overlay ports。`windows-x64-relwithdebinfo` 和 `windows-x64-debug` 使用 `x64-windows-static-md` 静态链接第三方库。
 
-```powershell
-# 构建、运行测试并生成界面截图（默认 Qt 6.8.2 / MinGW 13.1）
-.\scripts\verify.ps1
-
-# 自定义工具链路径，并打包 Qt 运行库
-.\scripts\verify.ps1 -QtRoot 'D:/Qt/6.8.2/mingw_64' -ToolsRoot 'D:/Qt/Tools' -Package
-```
-
-产物位于 `build/verification/`；使用 `-Package` 后，可运行 `build/verification/app/bin/YDI_TTS.exe`。脚本使用临时目录中的 ASCII 路径构建，支持中文工作区路径。
-
-安装静态 Qt 后，可构建单文件便携版：
+前端构建使用 Node.js 24.13.0 和 npm 11.19.1。应用预设自动复用最新的 `frontend/dist/`，并在产物缺失或输入更新时调用 npm。也可以先手动生成生产包。
 
 ```powershell
-.\scripts\package-portable.ps1
+npm --prefix frontend ci
+npm --prefix frontend run build
 ```
 
-输出为 `build/portable/release/YDI_TTS_Portable.exe`，工具链参数见脚本。[更多平台的打包步骤 →](docs/packaging.md)
-
-### CMake
-
-也可以在已配置 Qt 和编译器环境的终端中直接构建（建议使用 ASCII 路径）：
-
-```sh
-cmake -S . -B build/local -G Ninja -DCMAKE_PREFIX_PATH="/path/to/Qt"
-cmake --build build/local
-ctest --test-dir build/local --output-on-failure
+```powershell
+$env:VCPKG_ROOT = 'D:\vcpkg'
+cmake --preset windows-x64-relwithdebinfo
+cmake --build --preset windows-x64-relwithdebinfo
+ctest --preset windows-x64-relwithdebinfo
+cmake --install build/vcpkg-app --prefix build/vcpkg-dist
+(Start-Process -FilePath build/vcpkg-dist/YDI_TTS.exe -WorkingDirectory build/vcpkg-dist -ArgumentList '--smoke-test' -Wait -PassThru).ExitCode
 ```
 
-运行前将 Qt 与编译器的运行库目录加入系统库搜索路径；仅构建应用时可添加 `-DBUILD_TESTING=OFF`。测试涵盖文本编码、参数设置、模拟串口交互和界面操作。
+首次配置时，vcpkg 在构建目录内下载并安装依赖，也会按端口要求获取其构建工具。Glaze 9.1.0 的端口使用 vcpkg 提供的新版 CMake，应用预设仍可由 CMake 3.28.1 运行。调试构建使用 `windows-x64-debug`。只构建核心和 Win32 层的测试时，依次执行 `cmake --preset core-tests`、`cmake --build --preset core-tests` 和 `ctest --preset core-tests`，无需设置 `VCPKG_ROOT`。
 
-## 项目结构
+### 单文件绿色版
 
-```text
-cmake/         编译配置与安装规则
-src/app/       应用入口、主窗口流程与视图
-src/core/      协议与异步串口事务
-src/ui/        控件、主题、动画与提示
-resources/     图标、背景、字体与许可
-scripts/       构建、验证与打包脚本
-tests/        自动化测试
-docs/         开发文档与界面截图
-packaging/     各平台分发资源
+`windows-x64-portable` 使用 `x64-windows-static` 构建 Release 版，将 VC++ 运行库（`/MT`）、WebView2Loader 和前端资源打包进 EXE。安装后可单独复制 `dist\YDI_TTS.exe` 并双击运行，系统仍需具备 Microsoft Edge WebView2 Runtime。
+
+```powershell
+$env:VCPKG_ROOT = 'D:\vcpkg'
+cmake --preset windows-x64-portable
+cmake --build build/portable
+ctest --test-dir build/portable --output-on-failure -V
+cmake --install build/portable --prefix dist
 ```
 
-## 参与贡献
+`dist/` 同时包含发布所需的 `LICENSE` 和 `licenses/`，整个目录由 Git 忽略。
 
-欢迎通过 [Issues](https://github.com/Cans518/YDI_TTS/issues) 提交问题与功能建议，或通过 Pull Request 改进代码、文档和平台支持。
+### 无硬件交互测试
 
-提交问题时请附上系统版本、应用版本、复现步骤；涉及设备时补充模块与 USB 串口型号。修改代码后请运行相关测试，并遵循仓库的 `.clang-format`、UTF-8 和 LF 格式约定。界面改动可附上更新后的截图，方便评审。
+双击 `dist\YDI_TTS_Mock.exe` 即可进入无硬件测试模式，也可运行 `dist\YDI_TTS.exe --mock`。窗口启动时选中 COM7，点击「打开串口」即可测试播报、参数设置、配置回读和帧预览。
 
-## 文档与相关链接
+- COM7 模拟正常模块，保留本次运行中写入的配置，并模拟播报确认等待。
+- COM8 模拟模块拒绝命令，COM9 模拟模块超时。两种情况均可体验自动断开。
+- 在窗口右键菜单启用「显示蓝牙串口」即可显示虚拟 COM12。
 
-- [开发指南](docs/development.md)：代码分层、测试组织与本地产物清理。
-- [模块通信约定](docs/protocol.md)：串口参数、指令格式与声音参数映射。
-- [跨平台打包](docs/packaging.md)：平台构建、分发与发布流程。
-- [依赖说明](docs/dependencies.md) · [资源来源](resources/licenses/THIRD_PARTY.md)。
-- [B 站视频介绍](https://b23.tv/CDQRwvy) · [YDI-D42 语音播报器](https://e.tb.cn/h.jRnbds15GKTB5Bl?tk=wADl61XJYpV) · [一点创绘官网](https://ydich.cn/)。
+测试模式下的主题、收藏短语等偏好仅在本次运行中生效。
 
-## 许可证
+## 演示与 PNG 截图
 
-项目代码采用 [GPL-3.0-only](LICENSE)。字体、图标及 Qt 依赖按各自许可分发，详情见 [资源与依赖说明](resources/licenses/THIRD_PARTY.md)。
+演示态使用软件串口代替实体模块，适合检查布局、主题和操作状态。支持 `ready`、`connected`、`read-config`、`speech-wait`、`sound-drawer`、`frame-drawer`、`phrases-popover`、`dark-connected`、`dark-sound-drawer` 和 `context-menu`。
+
+```powershell
+(Start-Process -FilePath build/vcpkg-app/src/YDI_TTS.exe -ArgumentList '--demo-state=dark-sound-drawer','--screenshot=build/dark-sound-drawer.png' -Wait -PassThru).ExitCode
+```
+
+`--screenshot` 等界面和图片资源就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
+
+## 许可
+
+项目采用 GPL-3.0-only。品牌图标与依赖的许可归属见 [第三方声明](resources/licenses/THIRD_PARTY.md)。
+
+发布时使用完整的安装目录（绿色版为 `dist/`），并按 GPLv3 提供与该二进制对应的源码及构建脚本。安装目录包含程序、GPLv3 全文及 `licenses/` 中收集的前后端第三方许可和声明。

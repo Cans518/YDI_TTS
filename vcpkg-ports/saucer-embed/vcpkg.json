@@ -1,0 +1,7 @@
+{
+  "name": "saucer-embed",
+  "version": "1.1.1",
+  "description": "CMake resource embedding for Saucer",
+  "homepage": "https://github.com/saucer/embed",
+  "license": "MIT"
+}

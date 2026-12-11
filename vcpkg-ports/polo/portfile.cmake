@@ -1,0 +1,10 @@
+vcpkg_from_github(
+    OUT_SOURCE_PATH SOURCE_PATH
+    REPO Curve/polo
+    REF "v${VERSION}"
+    SHA512 c428df0f1af0ca3e457226c46ee9f5dd78b9c15d3528faca4009483831504d200b4734cd308bbdab3db361231282a6fd8dc39ad3898eff4108afa488e04b31da
+)
+
+file(INSTALL "${SOURCE_PATH}/include/" DESTINATION "${CURRENT_PACKAGES_DIR}/include")
+file(INSTALL "${CURRENT_PORT_DIR}/polo-config.cmake" DESTINATION "${CURRENT_PACKAGES_DIR}/share/${PORT}")
+vcpkg_install_copyright(FILE_LIST "${SOURCE_PATH}/LICENSE")

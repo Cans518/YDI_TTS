@@ -1,0 +1,27 @@
+{
+  "name": "saucer",
+  "version": "8.0.5",
+  "description": "Desktop webview and native window library",
+  "homepage": "https://github.com/saucer/saucer",
+  "license": "MIT",
+  "supports": "windows & x64 & !uwp",
+  "dependencies": [
+    "coco",
+    "curve-ereignis",
+    "curve-flagpp",
+    "curve-lockpp",
+    "curve-rebind",
+    "glaze",
+    "polo",
+    "saucer-fill",
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    },
+    "webview2-sdk"
+  ]
+}
