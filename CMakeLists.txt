@@ -1,12 +1,24 @@
 cmake_minimum_required(VERSION 3.28)
+option(YDI_BUILD_APP "Build Saucer desktop app" ON)
+option(YDI_BUILD_TESTING "Build unit/workflow tests" ON)
+
+if(YDI_BUILD_APP)
+    set(VCPKG_TARGET_TRIPLET x64-windows-static-md CACHE STRING "vcpkg target triplet")
+    # Keep vcpkg's writable directories under the project build directory.
+    list(APPEND VCPKG_INSTALL_OPTIONS
+        "--downloads-root=${CMAKE_BINARY_DIR}/vcpkg-cache/downloads"
+        "--x-buildtrees-root=${CMAKE_BINARY_DIR}/vcpkg-cache/buildtrees"
+        "--x-packages-root=${CMAKE_BINARY_DIR}/vcpkg-cache/packages")
+    list(REMOVE_DUPLICATES VCPKG_INSTALL_OPTIONS)
+else()
+    set(VCPKG_MANIFEST_INSTALL OFF)
+endif()
+
 project(YDI_TTS VERSION 1.2.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
-
-option(YDI_BUILD_APP "Build Saucer desktop app" ON)
-option(YDI_BUILD_TESTING "Build unit/workflow tests" ON)
 
 function(ydi_configure_target target)
     target_compile_features(${target} PRIVATE cxx_std_23)
@@ -23,41 +35,11 @@ if(YDI_BUILD_APP)
         message(FATAL_ERROR "YDI_BUILD_APP requires Windows x64 and Visual Studio 2022 (MSVC 19.44 or newer)")
     endif()
     enable_language(RC)
-    include(FetchContent)
-    # Keep CPM downloads and the WebView2 package in the build tree.
-    set(CPM_SOURCE_CACHE "${CMAKE_BINARY_DIR}/cpm" CACHE PATH "CPM source cache")
-    if(CMAKE_VERSION VERSION_LESS 3.31)
-        # Saucer 8.0.5 pins embed 1.1.1, whose script sets CMP0174 unconditionally.
-        # We pass nonempty arguments, so the policy has no effect on our invocation.
-        FetchContent_Declare(ydi_saucer_embed
-            GIT_REPOSITORY https://github.com/saucer/embed.git
-            GIT_TAG v1.1.1
-            GIT_SHALLOW TRUE
-        )
-        FetchContent_GetProperties(ydi_saucer_embed)
-        if(NOT ydi_saucer_embed_POPULATED)
-            FetchContent_Populate(ydi_saucer_embed)
-        endif()
-        set(embed_script "${ydi_saucer_embed_SOURCE_DIR}/cmake/embed.cmake")
-        file(READ "${embed_script}" embed_source)
-        if(embed_source MATCHES "^cmake_policy")
-            string(REPLACE "cmake_policy(SET CMP0174 NEW)"
-                "if(POLICY CMP0174)\n    cmake_policy(SET CMP0174 NEW)\nendif()"
-                embed_source "${embed_source}")
-            file(WRITE "${embed_script}" "${embed_source}")
-        endif()
-        set(CPM_saucer-embed_SOURCE "${ydi_saucer_embed_SOURCE_DIR}")
-    endif()
-    FetchContent_Declare(saucer
-        GIT_REPOSITORY https://github.com/saucer/saucer.git
-        GIT_TAG v8.0.5
-        GIT_SHALLOW TRUE
-        SYSTEM
-        EXCLUDE_FROM_ALL
-    )
-    FetchContent_MakeAvailable(saucer)
-    include(cmake/PatchSaucerWebView2.cmake)
-    ydi_patch_saucer_webview2("${saucer_SOURCE_DIR}/src/wv2.webview.impl.cpp")
+    find_package(saucer 8.0.5 EXACT CONFIG REQUIRED)
+    find_package(glaze CONFIG REQUIRED)
+    find_package(saucer-embed CONFIG REQUIRED
+        PATHS "${VCPKG_INSTALLED_DIR}/${VCPKG_HOST_TRIPLET}/share/saucer-embed"
+        NO_DEFAULT_PATH)
 endif()
 
 add_subdirectory(src)

@@ -1,0 +1,103 @@
+--- a/src/wv2.webview.impl.cpp
++++ b/src/wv2.webview.impl.cpp
+@@ -197,11 +197,20 @@
+
+     result<ComPtr<ICoreWebView2Environment>> native::create_environment(application *parent, const environment_options &options)
+     {
+-        ComPtr<ICoreWebView2Environment> rtn{};
+-
+-        auto completed = [&rtn](auto, auto *environment)
+-        {
+-            rtn = environment;
++        struct completion_state
++        {
++            ComPtr<ICoreWebView2Environment> result;
++            HRESULT status = E_UNEXPECTED;
++            bool done = false;
++        };
++        auto completion = std::make_shared<completion_state>();
++        const auto started = GetTickCount64();
++
++        auto completed = [completion](HRESULT status, auto *environment)
++        {
++            completion->result = environment;
++            completion->status = status;
++            completion->done = true;
+             return S_OK;
+         };
+
+@@ -215,21 +224,40 @@
+             return err(status);
+         }
+
+-        while (!rtn)
+-        {
++        while (!completion->done)
++        {
++            if (GetTickCount64() - started >= 10000)
++            {
++                return err(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
++            }
++            MsgWaitForMultipleObjectsEx(0, nullptr, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+             parent->native<false>()->platform->iteration();
+         }
+
+-        return rtn;
++        if (FAILED(completion->status) || !completion->result)
++        {
++            return err(FAILED(completion->status) ? completion->status : E_UNEXPECTED);
++        }
++
++        return completion->result;
+     }
+
+     result<ComPtr<ICoreWebView2Controller>> native::create_controller(application *parent, HWND hwnd, ICoreWebView2Environment *env)
+     {
+-        ComPtr<ICoreWebView2Controller> rtn{};
+-
+-        auto created = [&rtn](auto, auto *controller)
+-        {
+-            rtn = controller;
++        struct completion_state
++        {
++            ComPtr<ICoreWebView2Controller> result;
++            HRESULT status = E_UNEXPECTED;
++            bool done = false;
++        };
++        auto completion = std::make_shared<completion_state>();
++        const auto started = GetTickCount64();
++
++        auto created = [completion](HRESULT status, auto *controller)
++        {
++            completion->result = controller;
++            completion->status = status;
++            completion->done = true;
+             return S_OK;
+         };
+
+@@ -240,12 +268,22 @@
+             return err(status);
+         }
+
+-        while (!rtn)
+-        {
++        while (!completion->done)
++        {
++            if (GetTickCount64() - started >= 10000)
++            {
++                return err(HRESULT_FROM_WIN32(ERROR_TIMEOUT));
++            }
++            MsgWaitForMultipleObjectsEx(0, nullptr, 25, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+             parent->native<false>()->platform->iteration();
+         }
+
+-        return rtn;
++        if (FAILED(completion->status) || !completion->result)
++        {
++            return err(FAILED(completion->status) ? completion->status : E_UNEXPECTED);
++        }
++
++        return completion->result;
+     }
+
+     HRESULT native::on_message(impl *self, ICoreWebView2 *, ICoreWebView2WebMessageReceivedEventArgs *args)

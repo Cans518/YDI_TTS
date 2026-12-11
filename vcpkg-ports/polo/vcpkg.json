@@ -1,0 +1,7 @@
+{
+  "name": "polo",
+  "version": "1.0.2",
+  "description": "C++ resource pool",
+  "homepage": "https://github.com/Curve/polo",
+  "license": "MIT"
+}

@@ -1,0 +1,10 @@
+{
+  "name": "curve-ereignis",
+  "version": "6.3.0",
+  "description": "Thread-safe C++ event library",
+  "homepage": "https://github.com/Curve/ereignis",
+  "license": "MIT",
+  "dependencies": [
+    "coco"
+  ]
+}

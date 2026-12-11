@@ -1,0 +1,17 @@
+{
+  "name": "coco",
+  "version": "4.3.0",
+  "description": "Coroutine utilities",
+  "homepage": "https://github.com/Curve/coco",
+  "license": "MIT",
+  "dependencies": [
+    {
+      "name": "vcpkg-cmake",
+      "host": true
+    },
+    {
+      "name": "vcpkg-cmake-config",
+      "host": true
+    }
+  ]
+}

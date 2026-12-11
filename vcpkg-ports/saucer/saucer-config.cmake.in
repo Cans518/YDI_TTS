@@ -1,0 +1,12 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(lockpp CONFIG)
+find_dependency(coco CONFIG)
+find_dependency(rebind CONFIG)
+find_dependency(curve-ereignis CONFIG)
+find_dependency(flagpp CONFIG)
+find_dependency(polo CONFIG)
+find_dependency(saucer-fill CONFIG)
+find_dependency(unofficial-webview2 CONFIG)
+find_dependency(glaze CONFIG)
+include("${CMAKE_CURRENT_LIST_DIR}/saucer-targets.cmake")

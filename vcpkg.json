@@ -1,0 +1,21 @@
+{
+  "name": "ydi-tts",
+  "version": "1.2.1",
+  "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89",
+  "default-features": [
+    "app"
+  ],
+  "features": {
+    "app": {
+      "description": "Windows desktop application",
+      "dependencies": [
+        "glaze",
+        "saucer",
+        {
+          "name": "saucer-embed",
+          "host": true
+        }
+      ]
+    }
+  }
+}

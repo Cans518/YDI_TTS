@@ -28,15 +28,29 @@
 
 `LXGWWenKaiMonoGBScreen.ttf` 为 LXGW WenKai Mono GB Screen 1.510，采用 SIL Open Font License 1.1。完整许可及版权信息见 `font-OFL.txt`，来源为 [对应版本](https://github.com/lxgw/LxgwWenKai-Screen/tree/v1.510)。未修改字体文件。
 
-## 编入程序的依赖
+## vcpkg 依赖
 
-- Saucer v8.0.5 提供原生窗口和 WebView2 宿主。此项目在构建时修补环境和控制器创建失败的处理。 [Saucer 许可](https://github.com/saucer/saucer/blob/v8.0.5/LICENSE)
-- Glaze v7.0.2 用于宿主 RPC 的 JSON 序列化。 [Glaze 许可](https://github.com/stephenberry/glaze/blob/v7.0.2/LICENSE)
-- Saucer 的静态库和头文件依赖还包括 coco 4.3.0、lockpp 3.2.0、flagpp 3.1.0、rebind 5.3.1、ereignis 6.3.0、polo 1.0.2 和 saucer-fill 1.3.0。
-- saucer/embed v1.1.1 生成编入程序的资源代码。 [embed 许可](https://github.com/saucer/embed/blob/v1.1.1/LICENSE)
+内置端口使用 vcpkg 基线 `a883d1219da1209e38c5bec577673ae309788a89`。应用以 `x64-windows-static-md` 为目标，构建工具使用 `x64-windows`。
 
-上述组件均采用 MIT License。发布包 `licenses/` 中收录构建使用的每个组件的完整版权和许可文本。
+| 包 | 版本 | 来源 | 用途 |
+| --- | --- | --- | --- |
+| saucer | 8.0.5 | 仓内 overlay | 原生窗口和 WebView2 宿主，含环境与控制器创建错误处理补丁 |
+| glaze | 9.1.0 | 内置 | RPC 的 JSON 序列化 |
+| coco | 4.3.0 | 仓内 overlay | Saucer 协程工具 |
+| curve-ereignis | 6.3.0 | 仓内 overlay | Saucer 事件库 |
+| curve-lockpp | 3.2.0 | 内置 | Saucer 互斥锁工具 |
+| curve-flagpp | 3.1.0 | 内置 | Saucer 枚举位运算工具 |
+| curve-rebind | 5.3.1 | 内置 | Saucer C++ 反射工具 |
+| polo | 1.0.2 | 仓内 overlay | Saucer 资源池 |
+| saucer-fill | 1.3.0 | 仓内 overlay | Saucer 标准库配置，使用 MSVC 自带的实现 |
+| saucer-embed | 1.1.1 | 仓内 overlay | 生成编入程序的资源代码 |
+| webview2-sdk | 1.0.4370.26#1 | 仓内 overlay | 基线 SDK 与静态加载器，额外保留 SDK 的再分发声明 |
+| wil | 1.0.260126.7 | 内置 | WebView2 SDK 端口的传递依赖 |
+| vcpkg-cmake | 2026-11-09 | 内置 | 端口构建工具 |
+| vcpkg-cmake-config | 2026-07-21 | 内置 | 端口打包工具 |
+
+除 WebView2 SDK 外，表中各包均采用 MIT License。`cmake --install` 从 `vcpkg_installed` 收集编入程序的库、Saucer 所用的标准库配置和资源生成脚本的完整版权及许可文本，随发布包交付。
 
 ## Microsoft Edge WebView2
 
-Saucer 使用 Microsoft.Web.WebView2 SDK 1.0.3650.58，程序静态链接 `WebView2LoaderStatic.lib`。SDK 随附的 `LICENSE.txt` 和 `NOTICE.txt` 收录在发布包的 `licenses/WebView2/`。运行时由 Microsoft 提供并适用其运行时许可。 [SDK NuGet 包与许可证](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.3650.58) · [WebView2 运行时分发](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
+程序静态链接 Microsoft.Web.WebView2 SDK 1.0.4370.26 的 `WebView2LoaderStatic.lib`。SDK 随附的 `LICENSE.txt` 和 `NOTICE.txt` 收录在发布包的 `licenses/WebView2/`。运行时由 Microsoft 提供并适用其运行时许可。 [SDK 包与许可证](https://www.nuget.org/packages/Microsoft.Web.WebView2/1.0.4370.26) · [WebView2 运行时分发](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
