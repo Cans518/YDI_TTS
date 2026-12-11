@@ -4,12 +4,13 @@ add_executable(ydi_tests
     test_protocol.cpp
     test_transaction.cpp
     test_controller.cpp
+    test_mock_transport.cpp
     test_preferences.cpp
 )
-target_link_libraries(ydi_tests PRIVATE ydi_core doctest::doctest)
+target_link_libraries(ydi_tests PRIVATE ydi_core ydi_mock doctest::doctest)
 ydi_configure_target(ydi_tests)
 
-foreach(suite IN ITEMS protocol transaction pacing controller preferences)
+foreach(suite IN ITEMS protocol transaction pacing controller preferences mock)
     add_test(NAME ydi_${suite} COMMAND ydi_tests --test-suite=${suite} --success=false)
     set_tests_properties(ydi_${suite} PROPERTIES TIMEOUT 15)
 endforeach()

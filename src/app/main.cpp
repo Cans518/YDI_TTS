@@ -37,6 +37,12 @@ constexpr std::array<std::string_view, 10> DemoStates{
     "phrases-popover", "dark-connected", "dark-sound-drawer", "context-menu"
 };
 
+#ifdef YDI_DEFAULT_MOCK
+constexpr auto DefaultMock = "true";
+#else
+constexpr auto DefaultMock = "false";
+#endif
+
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
@@ -66,6 +72,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             ("help", "Show help")
             ("version", "Print the application version")
             ("smoke-test", "Verify the embedded WebView")
+            ("mock", "Use interactive virtual serial ports", cxxopts::value<bool>()->default_value(DefaultMock))
             ("demo-state", "Show a demo state", cxxopts::value<std::string>(), "state")
             ("screenshot", "Save a screenshot", cxxopts::value<std::string>(), "path.png");
         const auto parsed = cli.parse(count, argv.data());
@@ -82,6 +89,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 
         ydi::app::HostOptions options;
         options.smoke_test = parsed["smoke-test"].as<bool>();
+        options.mock_mode = parsed["mock"].as<bool>();
         if (parsed.count("demo-state")) {
             options.demo_state = parsed["demo-state"].as<std::string>();
             if (!std::ranges::contains(DemoStates, options.demo_state))

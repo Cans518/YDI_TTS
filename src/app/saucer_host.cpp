@@ -1,6 +1,7 @@
 #include "app/saucer_host.hpp"
 
 #include "app/bridge_state.hpp"
+#include "app/mock_transport.hpp"
 #include "platform/win32_detail.hpp"
 #include "platform/win32_port_enumerator.hpp"
 #include "platform/win32_scheduler.hpp"
@@ -27,6 +28,8 @@ namespace {
 constexpr auto PortPollMs = 1500;
 constexpr auto DemoPort = "COM7";
 constexpr auto DefaultText = "这是一段测试文本，用于测试语音合成效果。";
+constexpr auto MockTitle = "长风 TTS · 模块调试工具（无硬件测试版）";
+constexpr auto MockNotice = "无硬件测试模式 · 选择虚拟串口即可体验全部功能";
 
 class DemoTransport final : public ISerialTransport {
 public:
@@ -136,7 +139,7 @@ class Host {
 public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
-          preferences_path_(demo_mode() ? std::filesystem::path{} : win32::default_preferences_path()),
+          preferences_path_(uses_virtual_ports() ? std::filesystem::path{} : win32::default_preferences_path()),
           observed_preferences_(initial_preferences(preferences_path_, options_.demo_state, preferences_error_)),
           saved_preferences_(observed_preferences_),
           dispatch_([this, life = std::weak_ptr(lifetime_)](IScheduler::Task task) {
@@ -149,17 +152,17 @@ public:
               });
           }),
           scheduler_(dispatch_),
-          transport_(demo_mode()
-              ? std::shared_ptr<ISerialTransport>(std::make_shared<DemoTransport>(scheduler_, options_.demo_state == "speech-wait"))
-              : std::make_shared<win32::SerialPort>(dispatch_)),
+          transport_(make_transport()),
           controller_(transport_, scheduler_, saved_preferences_, {}, [this](bool include_bluetooth) {
               if (demo_mode())
                   return std::vector<PortInfo>{{DemoPort, "长风 TTS 测试设备"}};
+              if (mock_mode())
+                  return MockTransport::enumerate_ports(include_bluetooth);
               return win32::enumerate_serial_ports(include_bluetooth);
           }),
           window_(require(saucer::window::create(std::addressof(app)))),
           native_(configure_window()),
-          view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !demo_mode(),
+          view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !uses_virtual_ports(),
               .browser_flags = {"--disable-background-networking"}})))
     {
         const auto& prefs = saved_preferences_;
@@ -217,7 +220,18 @@ public:
     }
 
 private:
-    bool demo_mode() const { return options_.smoke_test || !options_.demo_state.empty(); }
+    bool mock_mode() const { return options_.mock_mode && options_.demo_state.empty(); }
+    bool demo_mode() const { return !mock_mode() && (options_.smoke_test || !options_.demo_state.empty()); }
+    bool uses_virtual_ports() const { return mock_mode() || demo_mode(); }
+
+    std::shared_ptr<ISerialTransport> make_transport()
+    {
+        if (demo_mode())
+            return std::make_shared<DemoTransport>(scheduler_, options_.demo_state == "speech-wait");
+        if (mock_mode())
+            return std::make_shared<MockTransport>(scheduler_);
+        return std::make_shared<win32::SerialPort>(dispatch_);
+    }
 
     saucer::color background() const
     {
@@ -226,7 +240,7 @@ private:
 
     HWND configure_window()
     {
-        window_->set_title(Title);
+        window_->set_title(mock_mode() ? MockTitle : Title);
         window_->set_decorations(saucer::window::decoration::none);
         window_->set_resizable(false);
         const saucer::size size{win32::WindowHelper::Width, win32::WindowHelper::Height};
@@ -251,7 +265,10 @@ private:
 
     glz::raw_json snapshot() const
     {
-        return serialize_state(controller_.snapshot(), dark_, options_.demo_state, options_.smoke_test,
+        auto state = controller_.snapshot();
+        if (mock_mode() && state.notice == UiState::InitialNotice)
+            state.notice = MockNotice;
+        return serialize_state(state, dark_, options_.demo_state, options_.smoke_test,
                                options_.smoke_test || !options_.screenshot.empty(), clock_offset_, preferences_error_);
     }
 
@@ -267,7 +284,7 @@ private:
 
     void persist(const UiPreferences& values)
     {
-        if (values == observed_preferences_ || demo_mode())
+        if (values == observed_preferences_ || uses_virtual_ports())
             return;
         observed_preferences_ = values;
         preferences_error_ = update_saved_preferences(saved_preferences_, values);
@@ -277,7 +294,7 @@ private:
 
     void persist_position()
     {
-        if (demo_mode())
+        if (uses_virtual_ports())
             return;
         if (const auto pos = native_.position()) {
             const auto& before = saved_preferences_;
@@ -307,7 +324,7 @@ private:
 
     void queue_port_refresh()
     {
-        if (!demo_mode() && !std::exchange(refresh_queued_, true)) {
+        if (!uses_virtual_ports() && !std::exchange(refresh_queued_, true)) {
             dispatch_([this] {
                 refresh_queued_ = false;
                 refresh_ports();
@@ -568,7 +585,8 @@ private:
 int run_host(const HostOptions& options)
 {
     const auto id = options.smoke_test || !options.demo_state.empty() || !options.screenshot.empty()
-        ? "cn.ydich.tts.preview." + std::to_string(GetCurrentProcessId()) : "cn.ydich.tts";
+        ? "cn.ydich.tts.preview." + std::to_string(GetCurrentProcessId())
+        : (options.mock_mode ? "cn.ydich.tts.mock" : "cn.ydich.tts");
     auto app = require(saucer::application::create({.id = id}));
     int exit_code = options.smoke_test || !options.screenshot.empty() ? 1 : 0;
     app.run([&](saucer::application* running) -> coco::stray {

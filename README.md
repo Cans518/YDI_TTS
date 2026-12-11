@@ -62,6 +62,16 @@ cmake --install build/portable --prefix dist
 
 `dist/` 同时包含发布所需的 `LICENSE` 和 `licenses/`，整个目录由 Git 忽略。
 
+### 无硬件交互测试
+
+双击 `dist\YDI_TTS_Mock.exe` 即可进入无硬件测试模式，也可运行 `dist\YDI_TTS.exe --mock`。窗口启动时选中 COM7，点击「打开串口」即可测试播报、参数设置、配置回读和帧预览。
+
+- COM7 模拟正常模块，保留本次运行中写入的配置，并模拟播报确认等待。
+- COM8 模拟模块拒绝命令，COM9 模拟模块超时。两种情况均可体验自动断开。
+- 在窗口右键菜单启用「显示蓝牙串口」即可显示虚拟 COM12。
+
+测试模式下的主题、收藏短语等偏好仅在本次运行中生效。
+
 ## 演示与 PNG 截图
 
 演示态使用软件串口代替实体模块，适合检查布局、主题和操作状态。支持 `ready`、`connected`、`read-config`、`speech-wait`、`sound-drawer`、`frame-drawer`、`phrases-popover`、`dark-connected`、`dark-sound-drawer` 和 `context-menu`。

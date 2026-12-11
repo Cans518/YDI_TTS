@@ -39,6 +39,8 @@ struct SpeechWait {
 };
 
 struct UiState {
+    static constexpr auto InitialNotice = "打开串口即可播报 · 回车发送";
+
     std::vector<PortInfo> ports;
     std::string selected_port;
     std::string connected_port;
@@ -50,7 +52,7 @@ struct UiState {
     TextError text_error = TextError::Empty;
     std::size_t encoded_bytes = 0;
     NoticeTone tone = NoticeTone::Info;
-    std::string notice = "打开串口即可播报 · 回车发送";
+    std::string notice = InitialNotice;
     bool validation_notice = false;
     Operation operation = Operation::None;
     std::optional<SpeechWait> speech_wait;

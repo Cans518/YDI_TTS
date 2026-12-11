@@ -13,6 +13,12 @@ if(WIN32)
 endif()
 ydi_configure_target(ydi_core)
 
+if(YDI_BUILD_APP OR YDI_BUILD_TESTING)
+    add_library(ydi_mock STATIC app/mock_transport.cpp)
+    target_link_libraries(ydi_mock PUBLIC ydi_core)
+    ydi_configure_target(ydi_mock)
+endif()
+
 if(WIN32 AND (YDI_BUILD_APP OR YDI_BUILD_TESTING))
     find_package(asio CONFIG REQUIRED)
     add_library(ydi_win32 STATIC
@@ -29,14 +35,13 @@ if(WIN32 AND (YDI_BUILD_APP OR YDI_BUILD_TESTING))
 endif()
 
 if(YDI_BUILD_APP)
-    add_executable(YDI_TTS WIN32
-        app/main.cpp
+    add_library(ydi_app OBJECT
         app/bridge_state.cpp
         app/saucer_host.cpp
         ../resources/app.rc
     )
-    target_include_directories(YDI_TTS PRIVATE "${PROJECT_SOURCE_DIR}/resources")
-    target_compile_definitions(YDI_TTS PRIVATE YDI_VERSION="${PROJECT_VERSION}")
+    target_include_directories(ydi_app PRIVATE "${PROJECT_SOURCE_DIR}/resources")
+    target_compile_definitions(ydi_app PUBLIC YDI_VERSION="${PROJECT_VERSION}")
     file(GLOB_RECURSE ydi_assets CONFIGURE_DEPENDS "${ydi_frontend_dist}/*")
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${ydi_assets})
     set(content_dir "${CMAKE_CURRENT_BINARY_DIR}/embedded/saucer/embedded/files")
@@ -51,11 +56,18 @@ if(YDI_BUILD_APP)
     file(GLOB_RECURSE ydi_embedded_headers "${CMAKE_CURRENT_BINARY_DIR}/embedded/*.hpp")
     set_property(SOURCE app/saucer_host.cpp APPEND PROPERTY OBJECT_DEPENDS "${ydi_embedded_headers}")
     target_link_libraries(saucer_embedded PRIVATE saucer::saucer)
-    target_link_libraries(YDI_TTS PRIVATE ydi_win32 saucer::saucer saucer::embedded
+    target_link_libraries(ydi_app PUBLIC ydi_win32 ydi_mock saucer::saucer saucer::embedded
         glaze::glaze cxxopts::cxxopts utf8cpp::utf8cpp WIL::WIL shlwapi)
-    ydi_configure_target(YDI_TTS)
+    ydi_configure_target(ydi_app)
 
-    install(TARGETS YDI_TTS RUNTIME DESTINATION .)
+    foreach(app IN ITEMS YDI_TTS YDI_TTS_Mock)
+        add_executable(${app} WIN32 app/main.cpp)
+        target_link_libraries(${app} PRIVATE ydi_app)
+        ydi_configure_target(${app})
+    endforeach()
+    target_compile_definitions(YDI_TTS_Mock PRIVATE YDI_DEFAULT_MOCK=1)
+
+    install(TARGETS YDI_TTS YDI_TTS_Mock RUNTIME DESTINATION .)
     set(webview2_loader "${VCPKG_INSTALLED_DIR}/${VCPKG_TARGET_TRIPLET}/bin/WebView2Loader.dll")
     if(EXISTS "${webview2_loader}")
         install(FILES "${webview2_loader}" DESTINATION .)

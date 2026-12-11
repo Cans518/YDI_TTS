@@ -259,7 +259,7 @@ void TtsController::show_text_validation()
     if (!encoded_.valid())
         show_notice(NoticeTone::Error, std::string(encoded_.message()), true);
     else if (state_.validation_notice)
-        show_notice(NoticeTone::Info, state_.connected() ? "已就绪，可发送播报。" : "打开串口即可播报 · 回车发送");
+        show_notice(NoticeTone::Info, state_.connected() ? "已就绪，可发送播报。" : UiState::InitialNotice);
 }
 
 void TtsController::set_volume_level(int level)
