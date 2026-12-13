@@ -11,6 +11,10 @@
 
 长风 TTS 用于调试一点创绘的串口语音模块。三端共用 C++23 协议与状态管理代码和 Vue 3 界面。
 
+<p align="center">
+  <a href="docs/images/connected.png"><img src="docs/images/connected.png" width="760" alt="长风 TTS 主窗口，串口已连接，音量已设为第 4 档"></a>
+</p>
+
 ## 功能亮点
 
 - **中文播报** · 实时统计 GBK 字节数，支持收藏短语、最近记录和快捷发送。
@@ -20,13 +24,25 @@
 
 ## 界面预览
 
-<p align="center"><img src="docs/images/connected.png" width="700" alt="连接模块后发送文本和设置音量"></p>
+以下截图和页首主窗口均由 [Windows 版 v2.0.0-saucer.2](https://github.com/Cans518/YDI_TTS/releases/tag/v2.0.0-saucer.2) 运行时截取，串口数据来自模拟设备。点击图片可查看原图。
 
-| 暗色主题与音色面板 | 读取模块配置 |
-| --- | --- |
-| ![音色音调](docs/images/dark-sound-drawer.png) | ![回读配置](docs/images/read-config.png) |
-
-截图来自 Windows 演示模式，使用模拟设备。
+<table>
+  <tr><th width="50%">暗夜松林主题</th><th width="50%">音色与音调</th></tr>
+  <tr>
+    <td><a href="docs/images/dark-connected.png"><img src="docs/images/dark-connected.png" alt="暗色主题下的主窗口"></a></td>
+    <td><a href="docs/images/dark-sound-drawer.png"><img src="docs/images/dark-sound-drawer.png" alt="选择男声并调整音调"></a></td>
+  </tr>
+  <tr><th>读取模块配置</th><th>硬件联调帧预览</th></tr>
+  <tr>
+    <td><a href="docs/images/read-config.png"><img src="docs/images/read-config.png" alt="回读音量、语速、音调和音色"></a></td>
+    <td><a href="docs/images/frame-drawer.png"><img src="docs/images/frame-drawer.png" alt="查看带时间戳的发送帧和接收帧"></a></td>
+  </tr>
+  <tr><th>试音短语与历史记录</th><th>右键菜单与串口偏好</th></tr>
+  <tr>
+    <td><a href="docs/images/phrases-popover.png"><img src="docs/images/phrases-popover.png" alt="选用试音短语、收藏文本或最近记录"></a></td>
+    <td><a href="docs/images/context-menu.png"><img src="docs/images/context-menu.png" alt="切换主题、记住串口、置顶窗口或显示蓝牙串口"></a></td>
+  </tr>
+</table>
 
 ## 下载
 
