@@ -63,14 +63,14 @@ struct MockTransport::Device {
     struct Port {
         std::string_view name;
         std::string_view description;
-        Response response = Response::Normal;
-        bool bluetooth = false;
+        Response response;
+        bool bluetooth;
     };
 
     static constexpr Port Ports[]{
-        {"COM7", "长风 TTS 虚拟模块（正常）"},
-        {"COM8", "长风 TTS 虚拟模块（模拟拒绝 0x45）", Response::Reject},
-        {"COM9", "长风 TTS 虚拟模块（模拟超时无响应）", Response::Silent},
+        {"COM7", "长风 TTS 虚拟模块（正常）", Response::Normal, false},
+        {"COM8", "长风 TTS 虚拟模块（模拟拒绝 0x45）", Response::Reject, false},
+        {"COM9", "长风 TTS 虚拟模块（模拟超时无响应）", Response::Silent, false},
         {"COM12", "蓝牙链接上的标准串行（虚拟）", Response::Normal, true},
     };
 
