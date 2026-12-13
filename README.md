@@ -20,11 +20,11 @@
 - **中文播报** · 实时统计 GBK 字节数，支持收藏短语、最近记录和快捷发送。
 - **声音调节** · 五档音量、语速和音调，八种内置音色，可回读模块配置。
 - **串口联调** · 检测设备插拔、测试连接、查看和复制收发帧。
-- **无硬件体验** · 模拟正常应答、命令拒绝和超时，支持浅色与暗色主题。
+- **界面偏好** · 支持浅色、暗色和跟随系统，可置顶窗口、记住上次使用的串口。
 
 ## 界面预览
 
-以下截图和页首主窗口均由 [Windows 版 v2.0.0-saucer.2](https://github.com/Cans518/YDI_TTS/releases/tag/v2.0.0-saucer.2) 运行时截取，串口数据来自模拟设备。点击图片可查看原图。
+以下截图和页首主窗口均由 Windows 版 v2.0.0-saucer.2 运行时截取，串口数据来自模拟设备。点击图片可查看原图。
 
 <table>
   <tr><th width="50%">暗夜松林主题</th><th width="50%">音色与音调</th></tr>
@@ -46,7 +46,9 @@
 
 ## 下载
 
-从 [main 三端预览版](https://github.com/Cans518/YDI_TTS/releases/tag/v2.0.0-saucer.2) 下载对应压缩包，用同页的 `SHA256SUMS` 核对文件。另有 [master 稳定版](https://github.com/Cans518/YDI_TTS/releases/latest)。
+从 v2.0.0-saucer.3 起，各平台仅分发真实串口程序。请解压到新目录，避免与旧版测试程序混在一起。连接模块后即可测试播报。
+
+从 [main 三端预览版](https://github.com/Cans518/YDI_TTS/releases/tag/v2.0.0-saucer.3) 下载对应压缩包，用同页的 `SHA256SUMS` 核对文件。另有 [master 稳定版](https://github.com/Cans518/YDI_TTS/releases/latest)。
 
 | 平台 | 文件 | 运行方式 |
 | --- | --- | --- |
@@ -94,7 +96,7 @@ npm --prefix frontend run build
 bash scripts/package-unix.sh
 ```
 
-脚本执行 CTest 和模拟播报启动检查，产物位于 `packages/`。使用 `./YDI_TTS --mock` 或 `YDI_TTS.app/Contents/MacOS/YDI_TTS --mock` 进入模拟模式。
+脚本执行 CTest 和应用启动检查，产物位于 `packages/`。
 
 ### Windows
 
@@ -135,25 +137,11 @@ cmake --install build/portable --prefix dist
 
 `dist/` 同时包含发布所需的 `LICENSE` 和 `licenses/`，整个目录由 Git 忽略。
 
-### 无硬件交互测试
+### 自动化验证
 
-双击 `dist\YDI_TTS_Mock.exe` 即可进入无硬件测试模式，也可运行 `dist\YDI_TTS.exe --mock`。窗口启动时选中 COM7，点击「打开串口」即可测试播报、参数设置、配置回读和帧预览。
+模拟串口仅链接到测试程序。Linux 和 macOS 还会用系统伪终端测试二进制收发、串口占用和重新打开。三端的 `--smoke-test` 检查窗口及界面初始化，不打开串口，也不向设备发送指令。
 
-- COM7 模拟正常模块，保留本次运行中写入的配置，并模拟播报确认等待。
-- COM8 模拟模块拒绝命令，COM9 模拟模块超时。两种情况均可体验自动断开。
-- 在窗口右键菜单启用「显示蓝牙串口」即可显示虚拟 COM12。
-
-测试模式下的主题、收藏短语等偏好仅在本次运行中生效。
-
-## Windows 演示与 PNG 截图
-
-演示态使用软件串口代替实体模块，适合检查布局、主题和操作状态。支持 `ready`、`connected`、`read-config`、`speech-wait`、`sound-drawer`、`frame-drawer`、`phrases-popover`、`dark-connected`、`dark-sound-drawer` 和 `context-menu`。
-
-```powershell
-(Start-Process -FilePath build/vcpkg-app/src/YDI_TTS.exe -ArgumentList '--demo-state=dark-sound-drawer','--screenshot=build/dark-sound-drawer.png' -Wait -PassThru).ExitCode
-```
-
-`--screenshot` 等界面和图片资源就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
+[发布工作流](.github/workflows/build.yml) 分别检查启动参数和压缩包，所有平台通过后才生成 `SHA256SUMS` 并上传四个应用包。实体模块的播报效果和 USB 转串口驱动兼容性仍需实机验证。
 
 ## 项目结构
 

@@ -4,6 +4,22 @@
 
 static GtkWindow* win;
 static WebKitWebView* view;
+static std::string entry;
+
+static gboolean restrict_navigation(WebKitWebView*, WebKitPolicyDecision* decision,
+                                    WebKitPolicyDecisionType type, gpointer)
+{
+    if (type == WEBKIT_POLICY_DECISION_TYPE_RESPONSE) return FALSE;
+    if (type == WEBKIT_POLICY_DECISION_TYPE_NAVIGATION_ACTION) {
+        auto action = webkit_navigation_policy_decision_get_navigation_action(
+            WEBKIT_NAVIGATION_POLICY_DECISION(decision));
+        auto request = webkit_navigation_action_get_request(action);
+        auto uri = webkit_uri_request_get_uri(request);
+        if (uri && entry == uri) return FALSE;
+    }
+    webkit_policy_decision_ignore(decision);
+    return TRUE;
+}
 void desktop::eval(const std::string& js)
 {
     webkit_web_view_evaluate_javascript(view, js.c_str(), -1, nullptr, nullptr, nullptr, nullptr, nullptr);
@@ -45,6 +61,9 @@ int main(int argc, char** argv)
     desktop::init(argc, argv);
     auto path = std::filesystem::canonical("/proc/self/exe").parent_path() / "ui/index.html";
     auto uri = g_filename_to_uri(path.c_str(), nullptr, nullptr);
+    if (!uri) return 1;
+    entry = uri;
+    g_signal_connect(view, "decide-policy", G_CALLBACK(restrict_navigation), nullptr);
     webkit_web_view_load_uri(view, uri);
     g_free(uri);
     gtk_widget_show_all(GTK_WIDGET(win));

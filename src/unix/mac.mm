@@ -8,9 +8,16 @@
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
-@interface Handler : NSObject <WKScriptMessageHandler>
+@interface Handler : NSObject <WKScriptMessageHandler, WKNavigationDelegate>
+@property(nonatomic, copy) NSURL* entry;
 @end
 @implementation Handler
+- (void)webView:(WKWebView*)webView decidePolicyForNavigationAction:(WKNavigationAction*)action
+    decisionHandler:(void (^)(WKNavigationActionPolicy))decide
+{
+    BOOL local = action.targetFrame.mainFrame && [action.request.URL isEqual:self.entry];
+    decide(local ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
+}
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
 {
     if (message.frameInfo.mainFrame && [message.body isKindOfClass:NSString.class])
@@ -47,14 +54,17 @@ int main(int argc, char** argv)
         win = [[Window alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
             backing:NSBackingStoreBuffered defer:NO];
         auto config = [WKWebViewConfiguration new];
-        [config.userContentController addScriptMessageHandler:[Handler new] name:@"ydi"];
+        auto handler = [Handler new];
+        [config.userContentController addScriptMessageHandler:handler name:@"ydi"];
         view = [[WKWebView alloc] initWithFrame:frame configuration:config];
+        view.navigationDelegate = handler;
         win.contentView = view;
         win.title = @"长风 TTS";
         [win center];
         desktop::init(argc, argv);
         auto dir = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"ui"];
-        [view loadFileURL:[dir URLByAppendingPathComponent:@"index.html"] allowingReadAccessToURL:dir];
+        handler.entry = [dir URLByAppendingPathComponent:@"index.html"];
+        [view loadFileURL:handler.entry allowingReadAccessToURL:dir];
         [win makeKeyAndOrderFront:nil];
         [NSApp activateIgnoringOtherApps:YES];
         [NSTimer scheduledTimerWithTimeInterval:0.01 repeats:YES block:^(NSTimer*) { desktop::tick(); }];
