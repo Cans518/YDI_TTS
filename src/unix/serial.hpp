@@ -182,6 +182,12 @@ public:
     [[nodiscard]] int fd() const noexcept { return descriptor_; }
     [[nodiscard]] bool wants_write() const noexcept { return !writes.empty(); }
     [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+    void report_error(std::string reason)
+    {
+        if (!is_open()) return;
+        error = std::move(reason);
+        disconnect();
+    }
     bool is_open() const noexcept override { return fd() >= 0; }
     bool can_read() const noexcept override { return is_open(); }
     bool can_write() const noexcept override { return is_open(); }

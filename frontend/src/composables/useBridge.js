@@ -8,13 +8,27 @@ const immediateCommands = new Set(['close_app', 'minimize_window', 'start_window
 const operationError = '操作未能完成，请稍后重试。'
 const speechTimeout = '等待播报确认超时：模块可能仍在合成，请稍候勿重复发送。'
 
+async function invokeRpc(exposed, method, args) {
+  let timer
+  try {
+    const response = exposed[method](...args)
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('RPC timed out: ' + method)), 15_000)
+    })
+    return await Promise.race([response, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
 export function voiceName(voices, id) {
   const voice = voices.find(item => item.id === id)
   return voice?.built_in ? voice.label.replace(/^音色 \d+ · /, '') : voice?.label
 }
 
 export function useBridge() {
-  const rpc = window.saucer?.exposed
+  const exposed = window.saucer?.exposed
+  const rpc = new Proxy({}, { get: (_, method) => (...args) => invokeRpc(exposed, method, args) })
   const state = shallowRef()
   const frames = shallowRef({ entries: [] })
   const notice = shallowRef()
@@ -135,7 +149,10 @@ export function useBridge() {
       sending.value = false
       if (value !== text.value) syncText()
     }
-    void enqueue(async () => update(await rpc.get_initial_state())).catch(console.error)
+    const previousState = state.value
+    void rpc.get_initial_state().then(next => {
+      if (state.value === previousState) update(next)
+    }).catch(console.error)
   }
 
   function setLevel(name, value) {

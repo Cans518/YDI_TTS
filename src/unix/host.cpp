@@ -32,11 +32,11 @@ public:
     {
         return std::ranges::min_element(tasks, {}, [](const auto& entry) { return entry.second.first; });
     }
-    std::optional<Milliseconds> next_delay_ms() const
+    std::optional<Milliseconds> next_deadline_ms() const
     {
         const auto it = earliest();
         if (it == tasks.end()) return std::nullopt;
-        return std::max<Milliseconds>(0, it->second.first - now_ms());
+        return it->second.first;
     }
     void run()
     {
@@ -53,6 +53,7 @@ static Scheduler scheduler;
 static std::shared_ptr<Serial> serial;
 static std::unique_ptr<TtsController> controller;
 static bool ready, smoke, systemDark;
+static int process_exit_code = EXIT_SUCCESS;
 static IScheduler::Ticket startup_watchdog;
 static std::string warning;
 static FrameSubscription frame_subscription;
@@ -77,6 +78,7 @@ static void push()
 
 static void finish_turn()
 {
+    scheduler.run();
     serial->notify_buffered();
     if (ready && frame_subscription.changed(controller->frame_log()))
         eval("window.__YDI_ON_FRAMES__?.(" + frames() + ")");
@@ -87,7 +89,10 @@ void init(int argc, char** argv)
 {
     for (int i = 1; i < argc; ++i) {
         const std::string_view arg(argv[i]);
-        if (arg == "--smoke-test") smoke = true;
+        if (arg == "--smoke-test") {
+            smoke = true;
+            process_exit_code = EXIT_FAILURE;
+        }
         else if (arg == "--version") {
             std::puts(YDI_VERSION);
             std::exit(0);
@@ -141,7 +146,9 @@ SerialWatch serial_watch()
     return {serial->fd(), serial->generation(), serial->wants_write()};
 }
 
-std::optional<std::int64_t> next_delay_ms() { return scheduler.next_delay_ms(); }
+std::int64_t monotonic_now_ms() { return scheduler.now_ms(); }
+std::optional<std::int64_t> next_deadline_ms() { return scheduler.next_deadline_ms(); }
+int exit_code() { return process_exit_code; }
 
 void serial_io()
 {
@@ -149,9 +156,13 @@ void serial_io()
     finish_turn();
 }
 
+void serial_watch_failed(std::string reason)
+{
+    serial->report_error(std::move(reason));
+}
+
 void timer_due()
 {
-    scheduler.run();
     finish_turn();
 }
 
@@ -185,7 +196,10 @@ static bool call(const Request& r)
         scheduler.cancel(startup_watchdog);
         ready = true;
         push();
-        if (smoke) std::exit(0);
+        if (smoke) {
+            process_exit_code = EXIT_SUCCESS;
+            action("close_app", "");
+        }
     } else if (m == "ui_failed") {
         std::fprintf(stderr, "%s\n", r.text.c_str());
         std::exit(1);

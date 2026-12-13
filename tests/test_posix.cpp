@@ -31,6 +31,23 @@ struct SocketPair {
 
 }
 
+TEST_CASE("POSIX reports a watch registration failure and closes the descriptor" * doctest::test_suite("platform"))
+{
+    using Event = ydi::ISerialTransport::Event;
+    SocketPair pair;
+    std::vector<Event> events;
+    pair.port.set_event_handler([&](Event event) {
+        events.push_back(event);
+        CHECK_FALSE(pair.port.is_open());
+        CHECK(pair.port.error_message() == "watch failed");
+    });
+    pair.port.report_error("watch failed");
+    pair.port.report_error("watch failed again");
+    CHECK(events == std::vector{Event::Error});
+    CHECK(pair.port.fd() == -1);
+    pair.port.set_event_handler({});
+}
+
 TEST_CASE("POSIX serial preserves binary bytes and write IDs" * doctest::test_suite("platform"))
 {
     const int master = posix_openpt(O_RDWR | O_NOCTTY);

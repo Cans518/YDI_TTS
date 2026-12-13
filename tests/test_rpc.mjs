@@ -8,7 +8,7 @@ const { createRenderer, h } = require('vue')
 const initial = { text: '播报', resolved_theme: 'light', can_operate: true, can_send: true }
 let instance = 0
 
-async function setup(t) {
+async function setup(t, exposed) {
   const requests = []
   const timers = new Map()
   let nextTimer = 0
@@ -24,7 +24,7 @@ async function setup(t) {
   globalThis.matchMedia = () => media
   globalThis.document = { documentElement: { dataset: {} } }
   const channel = { postMessage: message => requests.push(JSON.parse(message)) }
-  globalThis.window = { webkit: { messageHandlers: { ydi: channel } } }
+  globalThis.window = exposed ? { saucer: { exposed } } : { webkit: { messageHandlers: { ydi: channel } } }
   await import('../frontend/src/native.js?test=' + ++instance)
   return { requests, timers, channel, media, rpc: window.saucer.exposed }
 }
@@ -76,6 +76,45 @@ test('speech timeout releases sending during exactly one state sync', async t =>
   window.ydiReply(requests.at(-1).id, { ...initial, can_operate: false })
   await new Promise(setImmediate)
   assert.equal(bridge.state.value.can_operate, false)
+  assert.equal(timers.size, 0)
+})
+
+test('Windows speech timeout releases sending and the command queue', async t => {
+  let syncs = 0
+  let sends = 0
+  let finishSync
+  const { timers } = await setup(t, {
+    get_initial_state() {
+      if (++syncs === 1) return Promise.resolve(initial)
+      return new Promise(resolve => { finishSync = resolve })
+    },
+    send_speech() {
+      ++sends
+      return new Promise(() => {})
+    },
+    apply_volume: () => Promise.resolve(true),
+  })
+  const bridge = useBridge()
+  await bridge.connect()
+  const sent = bridge.send()
+  await new Promise(setImmediate)
+  assert.equal(bridge.sending.value, true)
+  assert.equal(timers.size, 1)
+  const [timeout] = timers.values()
+  assert.equal(timeout.delay, 15000)
+  const next = bridge.call('apply_volume')
+  timeout.callback()
+  await sent
+  assert.equal(bridge.sending.value, false)
+  assert.equal(bridge.notice.value.tone, 'error')
+  assert.equal(await next, true)
+  assert.equal(syncs, 2)
+  assert.equal(sends, 1)
+  const pushed = { ...initial, can_operate: false }
+  window.__YDI_ON_STATE__(pushed)
+  finishSync(initial)
+  await new Promise(setImmediate)
+  assert.equal(bridge.state.value, pushed)
   assert.equal(timers.size, 0)
 })
 

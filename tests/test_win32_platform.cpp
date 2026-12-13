@@ -1,3 +1,4 @@
+#include "app/saucer_host.hpp"
 #include "platform/win32_port_enumerator.hpp"
 #include "platform/win32_scheduler.hpp"
 #include "platform/win32_serial_port.hpp"
@@ -54,6 +55,27 @@ private:
     std::deque<IScheduler::Task> tasks_;
 };
 
+}
+
+TEST_CASE("periodic port scans preserve an in-flight result's generation" * doctest::test_suite("platform"))
+{
+    app::PortScanRequest scan;
+    const auto in_flight = scan;
+    for (int tick = 0; tick < 3; ++tick)
+        CHECK_FALSE(scan.update(false, ""));
+    CHECK(scan.generation == in_flight.generation);
+
+    REQUIRE(scan.update(true, ""));
+    CHECK(scan.generation == in_flight.generation + 1);
+    CHECK_FALSE(scan.update(true, ""));
+    REQUIRE(scan.update(true, "COM12"));
+    CHECK(scan.connected == "COM12");
+    CHECK(scan.generation == in_flight.generation + 2);
+    REQUIRE(scan.update(true, "COM12", true));
+    CHECK(scan.generation == in_flight.generation + 3);
+    REQUIRE(scan.update(true, ""));
+    CHECK(scan.connected.empty());
+    CHECK(scan.generation == in_flight.generation + 4);
 }
 
 TEST_CASE("web_urls_allow_only_http_and_https" * doctest::test_suite("platform"))

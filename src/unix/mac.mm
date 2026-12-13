@@ -2,8 +2,11 @@
 #import <WebKit/WebKit.h>
 #include <dispatch/dispatch.h>
 #include "window.hpp"
+#include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -22,7 +25,15 @@ static void load_failed(NSError* error)
 - (BOOL)canBecomeKeyWindow { return YES; }
 @end
 
-@interface Handler : NSObject <WKScriptMessageHandler, WKNavigationDelegate, NSApplicationDelegate>
+static void stop_app()
+{
+    [NSApp stop:nil];
+    // WebKit callbacks may arrive outside NSEvent dispatch.
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint
+        modifierFlags:0 timestamp:0 windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
+
+@interface Handler : NSObject <WKScriptMessageHandler, WKNavigationDelegate, NSApplicationDelegate, NSWindowDelegate>
 @property(nonatomic, copy) NSURL* entry;
 @end
 @implementation Handler
@@ -53,6 +64,16 @@ static void load_failed(NSError* error)
 {
     desktop::shutdown();
 }
+- (NSApplicationTerminateReply)applicationShouldTerminate:(NSApplication*)sender
+{
+    if (desktop::exit_code() == EXIT_SUCCESS) return NSTerminateNow;
+    stop_app();
+    return NSTerminateCancel;
+}
+- (void)windowWillClose:(NSNotification*)notification
+{
+    stop_app();
+}
 @end
 
 static Window* win;
@@ -60,6 +81,7 @@ static WKWebView* view;
 static dispatch_source_t read_source, write_source;
 static NSTimer* timer_source;
 static desktop::SerialWatch watched;
+static std::optional<std::int64_t> armed_deadline;
 
 void desktop::post(std::function<void()> task)
 {
@@ -71,13 +93,14 @@ static dispatch_source_t watch_fd(desktop::SerialWatch watch, bool write)
     // Dispatch owns the duplicate until cancellation finishes, even after the serial port closes.
     const int fd = fcntl(watch.fd, F_DUPFD_CLOEXEC, 0);
     if (fd < 0) {
-        std::perror("Could not duplicate the serial descriptor");
+        desktop::serial_watch_failed(std::strerror(errno));
         return nullptr;
     }
     auto source = dispatch_source_create(write ? DISPATCH_SOURCE_TYPE_WRITE : DISPATCH_SOURCE_TYPE_READ,
                                          static_cast<uintptr_t>(fd), 0, dispatch_get_main_queue());
     if (!source) {
         close(fd);
+        desktop::serial_watch_failed("Could not create a serial dispatch source");
         return nullptr;
     }
     dispatch_source_set_cancel_handler(source, ^{ close(fd); });
@@ -99,20 +122,29 @@ void desktop::update_event_sources()
         read_source = write_source = nullptr;
     }
     if (next.fd >= 0 && !read_source) read_source = watch_fd(next, false);
-    if (next.writable && !write_source) {
+    if (read_source && next.writable && !write_source) {
         write_source = watch_fd(next, true);
     } else if (!next.writable && write_source) {
         dispatch_source_cancel(write_source);
         write_source = nullptr;
     }
-    watched = next;
+    watched = serial_watch();
+    if (watched.fd < 0 && read_source) {
+        dispatch_source_cancel(read_source);
+        read_source = nullptr;
+    }
 
+    const auto deadline = next_deadline_ms();
+    if (deadline == armed_deadline) return;
     [timer_source invalidate];
     timer_source = nil;
-    if (const auto delay = next_delay_ms()) {
-        timer_source = [NSTimer timerWithTimeInterval:static_cast<double>(*delay) / 1000.0
+    armed_deadline = deadline;
+    if (deadline) {
+        const auto delay = std::max<std::int64_t>(0, *deadline - monotonic_now_ms());
+        timer_source = [NSTimer timerWithTimeInterval:static_cast<double>(delay) / 1000.0
             repeats:NO block:^(NSTimer*) {
                 timer_source = nil;
+                armed_deadline.reset();
                 timer_due();
             }];
         [NSRunLoop.mainRunLoop addTimer:timer_source forMode:NSRunLoopCommonModes];
@@ -133,7 +165,7 @@ void desktop::action(const std::string& m, const std::string& text)
     }
     if (m == "open_external_url") [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:value]];
     if (m == "minimize_window") [win miniaturize:nil];
-    if (m == "close_app") [NSApp terminate:nil];
+    if (m == "close_app") stop_app();
     if (m == "start_window_drag" && NSApp.currentEvent.type == NSEventTypeLeftMouseDown)
         [win performWindowDragWithEvent:NSApp.currentEvent];
 }
@@ -148,6 +180,7 @@ int main(int argc, char** argv)
         auto config = [WKWebViewConfiguration new];
         auto handler = [Handler new];
         NSApp.delegate = handler;
+        win.delegate = handler;
         [config.userContentController addScriptMessageHandler:handler name:@"ydi"];
         view = [[WKWebView alloc] initWithFrame:frame configuration:config];
         view.navigationDelegate = handler;
@@ -172,4 +205,5 @@ int main(int argc, char** argv)
         if (write_source) dispatch_source_cancel(write_source);
         desktop::shutdown();
     }
+    return desktop::exit_code();
 }

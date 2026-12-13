@@ -60,12 +60,7 @@ bool resolve_dark(Theme theme)
 
 class PortScanner {
 public:
-    struct Request {
-        std::uint64_t generation;
-        bool bluetooth;
-        std::string connected;
-    };
-    using Complete = std::function<void(Request, std::vector<PortInfo>)>;
+    using Complete = std::function<void(PortScanRequest, std::vector<PortInfo>)>;
 
     explicit PortScanner(Complete complete)
         : thread_([this, complete = std::move(complete)](std::stop_token stop) {
@@ -91,7 +86,7 @@ public:
             }
         }) {}
 
-    void submit(Request request)
+    void submit(PortScanRequest request)
     {
         const std::lock_guard lock(mutex_);
         pending_ = std::move(request);
@@ -101,7 +96,7 @@ public:
 private:
     std::mutex mutex_;
     std::condition_variable_any wake_;
-    std::optional<Request> pending_;
+    std::optional<PortScanRequest> pending_;
     std::jthread thread_;
 };
 
@@ -141,16 +136,10 @@ public:
                 });
             });
         }
-        port_scanner_.emplace([this](PortScanner::Request request, std::vector<PortInfo> ports) {
-            dispatch_([this, request = std::move(request), ports = std::move(ports)]() mutable {
-                if (request.generation != scan_generation_)
-                    return;
-                const auto state = controller_.snapshot();
-                if (request.connected != state.connected_port) {
-                    refresh_ports();
-                    return;
-                }
-                controller_.update_ports(std::move(ports));
+        port_scanner_.emplace([this](PortScanRequest request, std::vector<PortInfo> ports) {
+            dispatch_([this, generation = request.generation, ports = std::move(ports)]() mutable {
+                if (generation == port_scan_.generation)
+                    controller_.update_ports(std::move(ports));
             });
         });
         if (prefs.window_x && prefs.window_y)
@@ -183,6 +172,8 @@ public:
 
         expose_rpc();
         controller_.set_state_changed([this](UiState state) {
+            if (port_scan_.update(state.preferences.show_bluetooth_ports, state.connected_port))
+                port_scanner_->submit(port_scan_);
             if (preferences_writer_)
                 preferences_writer_->submit(state.preferences);
             queue_state_push();
@@ -280,10 +271,11 @@ private:
         }
     }
 
-    void refresh_ports()
+    void refresh_ports(bool force = false)
     {
         const auto state = controller_.snapshot();
-        port_scanner_->submit({++scan_generation_, state.preferences.show_bluetooth_ports, state.connected_port});
+        port_scan_.update(state.preferences.show_bluetooth_ports, state.connected_port, force);
+        port_scanner_->submit(port_scan_);
         const auto dark = resolve_dark(state.preferences.theme);
         if (dark != dark_) {
             dark_ = dark;
@@ -408,13 +400,12 @@ private:
         view_.expose("get_initial_state", [this] {
             return snapshot();
         });
-        view_.expose("refresh_ports", [this] { refresh_ports(); return snapshot(); });
+        view_.expose("refresh_ports", [this] { refresh_ports(true); return snapshot(); });
         view_.expose("select_port", [this](const std::string& port) { return controller_.select_port(port); });
         view_.expose("toggle_port", [this] {
             if (!controller_.snapshot().connected())
                 return controller_.open_port();
             controller_.close_port();
-            refresh_ports();
             return true;
         });
         view_.expose("set_text", [this](std::string text) { controller_.set_text(std::move(text)); });
@@ -444,7 +435,6 @@ private:
         });
         view_.expose("set_show_bluetooth_ports", [this](bool enabled) {
             controller_.set_show_bluetooth_ports(enabled);
-            refresh_ports();
         });
         view_.expose("add_quick_phrase", [this](std::string text) {
             return controller_.add_quick_phrase(std::move(text));
@@ -497,7 +487,7 @@ private:
     bool refresh_queued_ = false;
     bool state_push_queued_ = false;
     FrameSubscription frame_subscription_;
-    std::uint64_t scan_generation_ = 0;
+    PortScanRequest port_scan_;
     std::optional<PortScanner> port_scanner_;
     std::optional<PreferencesWriter> preferences_writer_;
 };

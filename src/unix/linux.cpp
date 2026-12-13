@@ -1,6 +1,7 @@
 #include "window.hpp"
 #include <glib-unix.h>
 #include <webkit2/webkit2.h>
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
@@ -11,6 +12,7 @@ static WebKitWebView* view;
 static std::string entry;
 static desktop::SerialWatch watched;
 static guint serial_source, timer_source;
+static std::optional<std::int64_t> armed_deadline;
 
 static void remove_source(guint& source)
 {
@@ -42,10 +44,15 @@ void desktop::update_event_sources()
             }, nullptr);
         }
     }
+    const auto deadline = next_deadline_ms();
+    if (deadline == armed_deadline) return;
     remove_source(timer_source);
-    if (const auto delay = next_delay_ms()) {
-        timer_source = g_timeout_add(static_cast<guint>(*delay), [](gpointer) -> gboolean {
+    armed_deadline = deadline;
+    if (deadline) {
+        const auto delay = std::max<std::int64_t>(0, *deadline - monotonic_now_ms());
+        timer_source = g_timeout_add(static_cast<guint>(delay), [](gpointer) -> gboolean {
             timer_source = 0;
+            armed_deadline.reset();
             timer_due();
             return G_SOURCE_REMOVE;
         }, nullptr);
@@ -137,4 +144,5 @@ int main(int argc, char** argv)
     remove_source(serial_source);
     remove_source(timer_source);
     desktop::shutdown();
+    return desktop::exit_code();
 }
