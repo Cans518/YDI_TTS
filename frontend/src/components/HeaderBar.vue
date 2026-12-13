@@ -37,6 +37,7 @@ function drag(event) {
       </Hint>
       <Hint :text="state.preferences.always_on_top ? '取消窗口置顶' : '窗口置顶'">
         <button class="glass icon-button micro" aria-label="窗口置顶" :aria-pressed="state.preferences.always_on_top"
+          :disabled="!state.app.supports_always_on_top"
           @click="emit('command', 'set_always_on_top', !state.preferences.always_on_top)">
           <Pin :size="14" />
         </button>

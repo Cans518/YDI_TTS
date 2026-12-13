@@ -8,6 +8,7 @@ vcpkg_from_github(
     PATCHES
         use-vcpkg-packages.patch
         webview2-creation-errors.patch
+        cocoa-borderless-and-quit.patch
 )
 
 configure_file("${CURRENT_PORT_DIR}/saucer-config.cmake.in"

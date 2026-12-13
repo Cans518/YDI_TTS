@@ -32,19 +32,20 @@ public:
     [[nodiscard]] bool has_fixed_size() const;
     [[nodiscard]] std::optional<Position> position() const;
     void restore_position(Position requested);
+    [[nodiscard]] bool supports_always_on_top() const;
     void set_always_on_top(bool enabled);
     void set_device_changed(std::function<void()> callback);
+    void set_will_terminate(std::function<void()> callback);
     void minimize();
-    void show_warning(std::string_view message);
+    // A true return defers closing until the callback runs.
+    [[nodiscard]] bool defer_close_for_warning(std::string_view message, std::function<void()> acknowledged);
     bool copy_to_clipboard(const std::string& text);
     bool open_external_url(const std::string& url);
 
 private:
     saucer::window& window_;
-#ifdef _WIN32
     struct Native;
     std::unique_ptr<Native> native_;
-#endif
 };
 
 }

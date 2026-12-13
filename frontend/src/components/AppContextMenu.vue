@@ -37,6 +37,7 @@ function moveTheme(event) {
         </ContextMenuRadioGroup>
         <ContextMenuSeparator class="menu-rule" />
         <ContextMenuCheckboxItem v-for="[key, label] in checks" :key="key" :model-value="state.preferences[key]"
+          :disabled="key === 'always_on_top' && !state.app.supports_always_on_top"
           class="overlay-item menu-check" @update:model-value="emit('command', 'set_' + key, $event)">
           <span class="menu-box" aria-hidden="true">
             <ContextMenuItemIndicator as-child><Check :size="11" :stroke-width="2.5" /></ContextMenuItemIndicator>

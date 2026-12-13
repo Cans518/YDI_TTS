@@ -1,0 +1,30 @@
+--- a/src/cocoa.window.impl.mm
++++ b/src/cocoa.window.impl.mm
+@@ -134,2 +134,7 @@
+ @implementation SaucerWindow
++- (BOOL)canBecomeKeyWindow
++{
++    return YES;
++}
++
+ - (instancetype)initWithParent:(saucer::window::impl *)parent
+--- a/src/cocoa.app.mm
++++ b/src/cocoa.app.mm
+@@ -74,5 +74,17 @@
+     void impl::quit() // NOLINT(*-static)
+     {
++        const utils::autorelease_guard guard{};
+         [NSApp stop:nil];
++        // A queued event wakes the event loop when stop is called from a posted task.
++        [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined
++                                           location:NSZeroPoint
++                                      modifierFlags:0
++                                          timestamp:0
++                                       windowNumber:0
++                                            context:nil
++                                            subtype:0
++                                              data1:0
++                                              data2:0]
++                 atStart:NO];
+     }
+ } // namespace saucer

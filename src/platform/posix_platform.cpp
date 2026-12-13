@@ -26,8 +26,6 @@ std::optional<std::vector<PortInfo>> enumerate_serial_ports(bool include_bluetoo
     return posix::enumerate_serial_ports(include_bluetooth);
 }
 
-WindowHost::WindowHost(saucer::window& window) : window_(window) {}
-WindowHost::~WindowHost() = default;
 void WindowHost::set_device_changed(std::function<void()>) {}
 void WindowHost::minimize() { window_.set_minimized(true); }
 

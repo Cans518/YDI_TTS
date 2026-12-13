@@ -83,14 +83,17 @@ std::optional<WindowHost::Position> WindowHost::position() const
 }
 
 void WindowHost::restore_position(Position requested) { native_->window.restore_position({requested.x, requested.y}); }
+bool WindowHost::supports_always_on_top() const { return true; }
 void WindowHost::set_always_on_top(bool enabled) { native_->window.set_always_on_top(enabled); }
 void WindowHost::set_device_changed(std::function<void()> callback) { native_->window.set_device_changed(std::move(callback)); }
+void WindowHost::set_will_terminate(std::function<void()>) {}
 void WindowHost::minimize() { native_->window.minimize(); }
 void WindowHost::apply_icon(const saucer::stash&) {}
 
-void WindowHost::show_warning(std::string_view message)
+bool WindowHost::defer_close_for_warning(std::string_view message, std::function<void()>)
 {
     MessageBoxW(window_.native().hwnd, win32::detail::widen(message).c_str(), L"长风 TTS", MB_OK | MB_ICONWARNING);
+    return false;
 }
 
 bool WindowHost::copy_to_clipboard(const std::string& utf8)

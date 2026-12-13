@@ -111,6 +111,8 @@ private:
 };
 
 class Host {
+    enum class CloseState { Open, Confirming, Confirmed };
+
 public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
@@ -154,7 +156,8 @@ public:
         });
         if (prefs.window_x && prefs.window_y)
             native_.restore_position({*prefs.window_x, *prefs.window_y});
-        native_.set_always_on_top(prefs.always_on_top);
+        if (native_.supports_always_on_top())
+            native_.set_always_on_top(prefs.always_on_top);
 
         dark_ = resolve_dark(prefs.theme);
         view_.set_background(background());
@@ -165,10 +168,7 @@ public:
                 return saucer::policy::allow;
             return saucer::policy::block;
         });
-        window_->on<saucer::window::event::close>([this] {
-            persist_position();
-            return saucer::policy::allow;
-        });
+        window_->on<saucer::window::event::close>([this] { return before_close(); });
 
         expose_rpc();
         controller_.set_state_changed([this](UiState state) {
@@ -193,12 +193,16 @@ public:
             app_.quit();
         });
         native_.set_device_changed([this] { queue_port_refresh(); });
+        if (preferences_writer_)
+            native_.set_will_terminate([this] { persist_preferences(); });
     }
 
     ~Host()
     {
+        native_.set_will_terminate({});
         native_.set_device_changed({});
         lifetime_.reset();
+        window_->off(saucer::window::event::close);
         port_scanner_.reset();
         preferences_writer_.reset();
     }
@@ -212,8 +216,8 @@ private:
     saucer::window& configure_window()
     {
         window_->set_title(Title);
-        window_->set_decorations(saucer::window::decoration::none);
         window_->set_resizable(false);
+        window_->set_decorations(saucer::window::decoration::none);
         const saucer::size size{platform::WindowHost::Width, platform::WindowHost::Height};
         window_->set_size(size);
         window_->set_min_size(size);
@@ -224,8 +228,10 @@ private:
     glz::raw_json snapshot() const
     {
         auto state = controller_.snapshot();
+        const bool supports_pin = native_.supports_always_on_top();
+        state.preferences.always_on_top &= supports_pin;
         return serialize_state(state, dark_, options_.smoke_test,
-                               options_.smoke_test, clock_offset_, preferences_error_);
+                               options_.smoke_test, supports_pin, clock_offset_, preferences_error_);
     }
 
     static const char* preferences_message(PreferencesUpdate result)
@@ -238,21 +244,41 @@ private:
         return UnsavedPreferences;
     }
 
-    void persist_position()
+    std::string_view persist_preferences()
     {
         if (!preferences_writer_)
-            return;
+            return {};
+        auto values = controller_.snapshot().preferences;
         if (const auto pos = native_.position()) {
-            auto values = controller_.snapshot().preferences;
             values.window_x = pos->x;
             values.window_y = pos->y;
-            preferences_writer_->submit(values);
         }
-        if (const auto result = preferences_writer_->flush()) {
-            const std::string_view error = preferences_message(*result);
-            if (!error.empty() && error != preferences_error_)
-                native_.show_warning(error);
-        }
+        preferences_writer_->submit(values);
+        const auto result = preferences_writer_->flush();
+        return result ? preferences_message(*result) : "";
+    }
+
+    saucer::policy before_close()
+    {
+        if (close_state_ == CloseState::Confirmed)
+            return saucer::policy::allow;
+        if (close_state_ == CloseState::Confirming)
+            return saucer::policy::block;
+
+        const auto error = persist_preferences();
+        if (error.empty())
+            return saucer::policy::allow;
+
+        close_state_ = CloseState::Confirming;
+        if (native_.defer_close_for_warning(error, [this, life = std::weak_ptr(lifetime_)] {
+                if (!life.expired()) {
+                    close_state_ = CloseState::Confirmed;
+                    window_->close();
+                }
+            }))
+            return saucer::policy::block;
+        close_state_ = CloseState::Confirmed;
+        return saucer::policy::allow;
     }
 
     void refresh_ports(bool force = false)
@@ -379,10 +405,13 @@ private:
         view_.expose("read_configuration", [this] { return controller_.read_configuration(); });
         view_.expose("set_theme", [this](const std::string& theme) { return set_theme(theme); });
         view_.expose("set_always_on_top", [this](bool enabled) {
+            if (!native_.supports_always_on_top())
+                return false;
             native_.set_always_on_top(enabled);
             auto values = controller_.snapshot().preferences;
             values.always_on_top = enabled;
             controller_.set_preferences(std::move(values));
+            return true;
         });
         view_.expose("set_remember_preferred_port", [this](bool enabled) {
             auto values = controller_.snapshot().preferences;
@@ -437,6 +466,7 @@ private:
     platform::WindowHost native_;
     saucer::smartview view_;
     IScheduler::Ticket watchdog_ = 0;
+    CloseState close_state_ = CloseState::Open;
     bool ready_ = false;
     bool dark_ = false;
     bool refresh_queued_ = false;
