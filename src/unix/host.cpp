@@ -28,14 +28,22 @@ public:
         return next;
     }
     void cancel(Ticket id) noexcept override { tasks.erase(id); }
+    auto earliest() const
+    {
+        return std::ranges::min_element(tasks, {}, [](const auto& entry) { return entry.second.first; });
+    }
+    std::optional<Milliseconds> next_delay_ms() const
+    {
+        const auto it = earliest();
+        if (it == tasks.end()) return std::nullopt;
+        return std::max<Milliseconds>(0, it->second.first - now_ms());
+    }
     void run()
     {
-        const auto now = now_ms();
         while (true) {
-            auto it = std::ranges::find_if(tasks, [now](auto& t) { return t.second.first <= now; });
-            if (it == tasks.end()) break;
-            auto task = std::move(it->second.second);
-            tasks.erase(it);
+            const auto it = earliest();
+            if (it == tasks.end() || it->second.first > now_ms()) break;
+            auto task = std::move(tasks.extract(it).mapped().second);
             task();
         }
     }
@@ -47,6 +55,8 @@ static std::unique_ptr<TtsController> controller;
 static bool ready, smoke, systemDark;
 static IScheduler::Ticket startup_watchdog;
 static std::string warning;
+static FrameSubscription frame_subscription;
+static std::optional<PreferencesWriter> preferences_writer;
 static auto offset = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count() - scheduler.now_ms();
 
 static std::string snapshot()
@@ -62,7 +72,15 @@ static std::string frames() { return serialize_frames(controller->frame_log()).s
 static void push()
 {
     if (ready)
-        eval("window.__YDI_ON_STATE__?.(" + snapshot() + ");window.__YDI_ON_FRAMES__?.(" + frames() + ")");
+        eval("window.__YDI_ON_STATE__?.(" + snapshot() + ")");
+}
+
+static void finish_turn()
+{
+    serial->notify_buffered();
+    if (ready && frame_subscription.changed(controller->frame_log()))
+        eval("window.__YDI_ON_FRAMES__?.(" + frames() + ")");
+    update_event_sources();
 }
 
 void init(int argc, char** argv)
@@ -88,12 +106,25 @@ void init(int argc, char** argv)
         else if (loaded.error() == PreferencesLoadError::Corrupted)
             warning = "偏好配置文件异常，已自动保留原文件并使用默认设置。";
     }
+    if (!smoke) {
+        preferences_writer.emplace(path, prefs, [] {
+            post([] {
+                if (!preferences_writer) return;
+                if (const auto status = preferences_writer->status()) {
+                    const std::string_view message = *status == PreferencesUpdate::Saved ? ""
+                        : "偏好设置保存失败，请检查目录权限或磁盘剩余空间。";
+                    if (warning != message) {
+                        warning = message;
+                        push();
+                    }
+                }
+            });
+        });
+    }
     controller = std::make_unique<TtsController>(serial, scheduler, prefs,
-        [path, baseline = std::make_shared<PreferencesBaseline>(prefs)](UiState state) {
-            if (!smoke) {
-                if (const auto status = baseline->save_if_changed(path, state.preferences))
-                    warning = *status == PreferencesUpdate::Saved ? "" : "偏好设置保存失败，请检查目录权限或磁盘剩余空间。";
-            }
+        [](UiState state) {
+            if (preferences_writer)
+                preferences_writer->submit(state.preferences);
             push();
         }, [](bool bluetooth) { return Serial::enumerate(bluetooth); });
     controller->refresh_ports();
@@ -104,14 +135,38 @@ void init(int argc, char** argv)
     });
 }
 
-void tick()
+SerialWatch serial_watch()
 {
-    if (serial) serial->tick();
+    if (!serial) return {};
+    return {serial->fd(), serial->generation(), serial->wants_write()};
+}
+
+std::optional<std::int64_t> next_delay_ms() { return scheduler.next_delay_ms(); }
+
+void serial_io()
+{
+    serial->tick();
+    finish_turn();
+}
+
+void timer_due()
+{
     scheduler.run();
-    static Milliseconds refresh = 0;
-    if (serial && scheduler.now_ms() >= refresh) {
-        refresh = scheduler.now_ms() + 1500;
-        controller->refresh_ports();
+    finish_turn();
+}
+
+void refresh_ports()
+{
+    controller->refresh_ports();
+    finish_turn();
+}
+
+void shutdown()
+{
+    ready = false;
+    if (preferences_writer) {
+        preferences_writer->flush();
+        preferences_writer.reset();
     }
 }
 
@@ -126,7 +181,6 @@ static bool call(const Request& r)
 {
     auto& c = *controller;
     auto& m = r.method;
-    auto prefs = c.snapshot().preferences;
     if (m == "ui_ready") {
         scheduler.cancel(startup_watchdog);
         ready = true;
@@ -139,6 +193,7 @@ static bool call(const Request& r)
     else if (m == "toggle_port") {
         if (!c.snapshot().connected()) return c.open_port();
         c.close_port();
+        c.refresh_ports();
     } else if (m == "set_text") c.set_text(r.text);
     else if (m == "send_speech") return c.send_speech();
     else if (m == "test_connection") return c.test_connection();
@@ -151,9 +206,9 @@ static bool call(const Request& r)
     else if (m == "apply_sound") return c.apply_sound();
     else if (m == "read_configuration") return c.read_configuration();
     else if (m == "set_show_bluetooth_ports") c.set_show_bluetooth_ports(r.value);
-    else if (m == "add_quick_phrase") return c.add_quick_phrase(r.text) && warning.empty();
+    else if (m == "add_quick_phrase") return c.add_quick_phrase(r.text);
     else if (m == "clear_recent_history") c.clear_recent_history();
-    else if (m == "clear_frame_log") { c.clear_frame_log(); push(); }
+    else if (m == "clear_frame_log") c.clear_frame_log();
     else if (m == "copy_frame_log") action("copy", c.frame_log().copy_text());
     else if (m == "copy_frame_hex") action("copy", r.text);
     else if (m == "system_theme") push();
@@ -162,7 +217,8 @@ static bool call(const Request& r)
             && r.text != "https://e.tb.cn/h.jRnbds15GKTB5Bl?tk=wADl61XJYpV") return false;
         action(m, r.text);
     } else if (m == "minimize_window" || m == "start_window_drag" || m == "close_app") action(m, "");
-    else {
+    else if (m == "set_always_on_top" || m == "set_theme" || m == "set_remember_preferred_port" || m == "remove_quick_phrase") {
+        auto prefs = c.snapshot().preferences;
         if (m == "set_always_on_top") {
             prefs.always_on_top = r.value;
             action("pin", r.value ? "1" : "0");
@@ -170,12 +226,11 @@ static bool call(const Request& r)
             if (r.text != "light" && r.text != "dark" && r.text != "system") return false;
             prefs.theme = r.text == "dark" ? Theme::Dark : r.text == "system" ? Theme::System : Theme::Light;
         } else if (m == "set_remember_preferred_port") prefs.remember_preferred_port = r.value;
-        else if (m == "remove_quick_phrase") {
+        else {
             if (!std::erase(prefs.quick_phrases, r.text)) return false;
-        } else return false;
+        }
         c.set_preferences(std::move(prefs));
-        return warning.empty();
-    }
+    } else return false;
     return true;
 }
 
@@ -200,7 +255,12 @@ void message(std::string json)
     std::string result;
     if (r.method == "get_initial_state" || r.method == "refresh_ports") result = snapshot();
     else if (r.method == "get_frame_log") result = frames();
+    else if (r.method == "set_frame_log_visible") {
+        frame_subscription.set_visible(r.value != 0, controller->frame_log());
+        result = r.value ? frames() : "null";
+    }
     else result = call(r) ? "true" : "false";
     eval("window.ydiReply(" + std::to_string(r.id) + "," + result + ")");
+    finish_turn();
 }
 }

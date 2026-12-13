@@ -17,14 +17,17 @@
 
 #include <algorithm>
 #include <chrono>
+#include <condition_variable>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <stdexcept>
+#include <thread>
 
 namespace ydi::app {
 namespace {
 
-constexpr auto PortPollMs = 1500;
+constexpr auto PortPollMs = 5000;
 constexpr auto DefaultText = "你好，欢迎使用长风 TTS，当前语音播报清晰流畅。";
 template<class T>
 T require(saucer::result<T> result)
@@ -55,12 +58,58 @@ bool resolve_dark(Theme theme)
     return theme == Theme::Dark || (theme == Theme::System && win32::is_system_dark_mode());
 }
 
+class PortScanner {
+public:
+    struct Request {
+        std::uint64_t generation;
+        bool bluetooth;
+        std::string connected;
+    };
+    using Complete = std::function<void(Request, std::vector<PortInfo>)>;
+
+    explicit PortScanner(Complete complete)
+        : thread_([this, complete = std::move(complete)](std::stop_token stop) {
+            std::unique_lock lock(mutex_);
+            while (wake_.wait(lock, stop, [this] { return pending_.has_value(); })) {
+                auto request = std::move(*std::exchange(pending_, std::nullopt));
+                lock.unlock();
+                try {
+                    auto ports = win32::enumerate_serial_ports(request.bluetooth);
+                    if (!request.bluetooth && !request.connected.empty()
+                        && std::ranges::find(ports, request.connected, &PortInfo::name) == ports.end()) {
+                        auto all_ports = win32::enumerate_serial_ports(true);
+                        const auto active = std::ranges::find(all_ports, request.connected, &PortInfo::name);
+                        if (active != all_ports.end())
+                            ports.push_back(std::move(*active));
+                    }
+                    if (!stop.stop_requested())
+                        complete(std::move(request), std::move(ports));
+                } catch (const std::exception&) {
+                    // Keep the last successful list when a scan or its delivery fails.
+                }
+                lock.lock();
+            }
+        }) {}
+
+    void submit(Request request)
+    {
+        const std::lock_guard lock(mutex_);
+        pending_ = std::move(request);
+        wake_.notify_one();
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable_any wake_;
+    std::optional<Request> pending_;
+    std::jthread thread_;
+};
+
 class Host {
 public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
           preferences_path_(options_.smoke_test ? std::filesystem::path{} : win32::default_preferences_path()),
-          preferences_baseline_(initial_preferences(preferences_path_, preferences_error_)),
           dispatch_([this, life = std::weak_ptr(lifetime_)](IScheduler::Task task) {
               app_.post([this, life, task = std::move(task)] {
                   if (life.expired())
@@ -72,15 +121,38 @@ public:
           }),
           scheduler_(dispatch_),
           transport_(make_transport()),
-          controller_(transport_, scheduler_, preferences_baseline_.saved(), {}, [this](bool include_bluetooth) {
-              return win32::enumerate_serial_ports(include_bluetooth);
-          }),
+          controller_(transport_, scheduler_, initial_preferences(preferences_path_, preferences_error_)),
           window_(require(saucer::window::create(std::addressof(app)))),
           native_(configure_window()),
           view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !options_.smoke_test,
               .browser_flags = {"--disable-background-networking"}})))
     {
-        const auto& prefs = preferences_baseline_.saved();
+        const auto prefs = controller_.snapshot().preferences;
+        if (!options_.smoke_test) {
+            preferences_writer_.emplace(preferences_path_, prefs, [this] {
+                dispatch_([this] {
+                    if (const auto status = preferences_writer_->status()) {
+                        const std::string_view message = preferences_message(*status);
+                        if (preferences_error_ != message) {
+                            preferences_error_ = message;
+                            queue_state_push();
+                        }
+                    }
+                });
+            });
+        }
+        port_scanner_.emplace([this](PortScanner::Request request, std::vector<PortInfo> ports) {
+            dispatch_([this, request = std::move(request), ports = std::move(ports)]() mutable {
+                if (request.generation != scan_generation_)
+                    return;
+                const auto state = controller_.snapshot();
+                if (request.connected != state.connected_port) {
+                    refresh_ports();
+                    return;
+                }
+                controller_.update_ports(std::move(ports));
+            });
+        });
         if (prefs.window_x && prefs.window_y)
             native_.restore_position({*prefs.window_x, *prefs.window_y});
         native_.set_always_on_top(prefs.always_on_top);
@@ -111,7 +183,8 @@ public:
 
         expose_rpc();
         controller_.set_state_changed([this](UiState state) {
-            persist(state.preferences);
+            if (preferences_writer_)
+                preferences_writer_->submit(state.preferences);
             queue_state_push();
         });
         controller_.set_text(DefaultText);
@@ -132,6 +205,8 @@ public:
     {
         native_.set_device_changed({});
         lifetime_.reset();
+        port_scanner_.reset();
+        preferences_writer_.reset();
     }
 
 private:
@@ -187,24 +262,17 @@ private:
         return UnsavedPreferences;
     }
 
-    void persist(const UiPreferences& values)
-    {
-        if (!options_.smoke_test)
-            if (const auto result = preferences_baseline_.save_if_changed(preferences_path_, values))
-                preferences_error_ = preferences_message(*result);
-    }
-
     void persist_position()
     {
-        if (options_.smoke_test)
+        if (!preferences_writer_)
             return;
         if (const auto pos = native_.position()) {
             auto values = controller_.snapshot().preferences;
             values.window_x = pos->x;
             values.window_y = pos->y;
-            const auto result = preferences_baseline_.save_if_changed(preferences_path_, values);
-            if (!result)
-                return;
+            preferences_writer_->submit(values);
+        }
+        if (const auto result = preferences_writer_->flush()) {
             const std::string_view error = preferences_message(*result);
             if (!error.empty() && error != preferences_error_)
                 MessageBoxW(window_->native().hwnd, win32::detail::widen(error).c_str(), L"长风 TTS",
@@ -214,9 +282,9 @@ private:
 
     void refresh_ports()
     {
-        controller_.refresh_ports();
-
-        const auto dark = resolve_dark(controller_.snapshot().preferences.theme);
+        const auto state = controller_.snapshot();
+        port_scanner_->submit({++scan_generation_, state.preferences.show_bluetooth_ports, state.connected_port});
+        const auto dark = resolve_dark(state.preferences.theme);
         if (dark != dark_) {
             dark_ = dark;
             view_.set_background(background());
@@ -255,9 +323,8 @@ private:
     void push_frames()
     {
         const auto& log = controller_.frame_log();
-        if (log.revision() == last_frame_revision_)
+        if (!frame_subscription_.changed(log))
             return;
-        last_frame_revision_ = log.revision();
         view_.execute("window.__YDI_ON_FRAMES__?.({})", serialize_frames(log));
     }
 
@@ -347,6 +414,7 @@ private:
             if (!controller_.snapshot().connected())
                 return controller_.open_port();
             controller_.close_port();
+            refresh_ports();
             return true;
         });
         view_.expose("set_text", [this](std::string text) { controller_.set_text(std::move(text)); });
@@ -376,19 +444,25 @@ private:
         });
         view_.expose("set_show_bluetooth_ports", [this](bool enabled) {
             controller_.set_show_bluetooth_ports(enabled);
+            refresh_ports();
         });
         view_.expose("add_quick_phrase", [this](std::string text) {
-            return controller_.add_quick_phrase(std::move(text)) && preferences_error_.empty();
+            return controller_.add_quick_phrase(std::move(text));
         });
         view_.expose("remove_quick_phrase", [this](const std::string& text) {
             auto values = controller_.snapshot().preferences;
             if (!std::erase(values.quick_phrases, text))
                 return false;
             controller_.set_preferences(std::move(values));
-            return preferences_error_.empty();
+            return true;
         });
         view_.expose("clear_recent_history", [this] { controller_.clear_recent_history(); });
         view_.expose("get_frame_log", [this] { return serialize_frames(controller_.frame_log()); });
+        view_.expose("set_frame_log_visible", [this](bool visible) {
+            const auto& log = controller_.frame_log();
+            frame_subscription_.set_visible(visible, log);
+            return visible ? serialize_frames(log) : glz::raw_json{"null"};
+        });
         view_.expose("copy_frame_log", [this] { return copy_to_clipboard(controller_.frame_log().copy_text()); });
         view_.expose("copy_frame_hex", [this](const std::string& hex) {
             // Copy the displayed bytes even if the live log has since rolled over.
@@ -406,7 +480,6 @@ private:
     int& exit_code_;
     std::filesystem::path preferences_path_;
     std::string preferences_error_;
-    PreferencesBaseline preferences_baseline_;
     std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
     UiDispatcher dispatch_;
     win32::Scheduler scheduler_;
@@ -423,7 +496,10 @@ private:
     bool dark_ = false;
     bool refresh_queued_ = false;
     bool state_push_queued_ = false;
-    std::uint64_t last_frame_revision_ = 0;
+    FrameSubscription frame_subscription_;
+    std::uint64_t scan_generation_ = 0;
+    std::optional<PortScanner> port_scanner_;
+    std::optional<PreferencesWriter> preferences_writer_;
 };
 
 }

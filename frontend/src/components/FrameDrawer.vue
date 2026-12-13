@@ -13,10 +13,11 @@ const list = useTemplateRef('list')
 let resetTimer
 let copyRequest = 0
 watch(() => props.frames, async () => {
+  if (!open.value) return
   const el = list.value
   if (el && el.scrollHeight - el.scrollTop - el.clientHeight < 4) {
     await nextTick()
-    el.scrollTop = el.scrollHeight
+    if (open.value && list.value === el) el.scrollTop = el.scrollHeight
   }
 })
 watch(open, () => {
@@ -52,8 +53,8 @@ function showFeedback(message, all = false) {
 
 async function clearFrames() {
   const request = ++copyRequest
-  await props.call('clear_frame_log')
-  if (request === copyRequest) showFeedback('已清空帧记录')
+  const result = await props.call('clear_frame_log')
+  if (result !== false && request === copyRequest) showFeedback('已清空帧记录')
 }
 </script>
 
@@ -70,7 +71,7 @@ async function clearFrames() {
         <DialogDescription class="sr-only">查看实时串口收发帧，点击任意行即可复制十六进制数据。</DialogDescription>
         <div class="frame-body">
           <ol v-if="frames.entries.length" ref="list" class="frame-list fine-scroll" aria-label="收发帧">
-            <li v-for="(frame, index) in frames.entries" :key="index">
+            <li v-for="(frame, index) in frames.entries" :key="frame.id ?? index">
               <button class="frame-row" type="button" @click="copy(frame.hex)">
                 <span class="frame-direction" :class="frame.direction">{{ frame.direction.toUpperCase() }}</span>
                 <time>{{ timestamp(frame.timestamp_ms) }}</time>

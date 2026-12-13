@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <fstream>
+#include <future>
 #include <iterator>
 #include <thread>
 
@@ -257,6 +258,58 @@ TEST_CASE("preference_save_retries_preserve_pending_history_and_explicit_clear" 
     pending.recent_history.clear();
     REQUIRE(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Saved);
     CHECK(load_preferences(scratch.file) == pending);
+}
+
+TEST_CASE("preferences worker coalesces pending changes and flushes before destruction" * doctest::test_suite("preferences"))
+{
+    Scratch scratch;
+    UiPreferences initial;
+    initial.record_speech("旧历史");
+    REQUIRE(save_preferences(scratch.file, initial));
+    std::promise<void> reported;
+    std::promise<void> resume;
+    auto ready = reported.get_future();
+    auto gate = resume.get_future();
+    auto latest = initial;
+    {
+        PreferencesWriter writer(scratch.file, initial, [&] {
+            reported.set_value();
+            gate.wait();
+        });
+        latest.theme = Theme::Dark;
+        writer.submit(latest);
+        const auto status = ready.wait_for(std::chrono::seconds(2));
+        latest.recent_history.clear();
+        writer.submit(latest);
+        latest.record_speech("第一条");
+        writer.submit(latest);
+        latest.record_speech("第二条");
+        latest.quick_phrases = {"收藏"};
+        writer.submit(latest);
+        resume.set_value();
+        REQUIRE(status == std::future_status::ready);
+        REQUIRE(writer.flush() == PreferencesUpdate::Saved);
+        latest.always_on_top = true;
+        writer.submit(latest);
+    }
+    CHECK(load_preferences(scratch.file) == latest);
+}
+
+TEST_CASE("preferences worker reports a failed save and can retry the same snapshot" * doctest::test_suite("preferences"))
+{
+    Scratch scratch;
+    auto lock = scratch.file;
+    lock += ".lock";
+    REQUIRE(std::filesystem::create_directory(lock));
+    PreferencesWriter writer(scratch.file, {});
+    UiPreferences prefs;
+    prefs.quick_phrases = {"收藏"};
+    writer.submit(prefs);
+    CHECK(writer.flush() == PreferencesUpdate::Failed);
+    REQUIRE(std::filesystem::remove(lock));
+    writer.submit(prefs);
+    CHECK(writer.flush() == PreferencesUpdate::Saved);
+    CHECK(load_preferences(scratch.file) == prefs);
 }
 
 TEST_CASE("file_and_favorite_limits_protect_load_and_save" * doctest::test_suite("preferences"))

@@ -1,7 +1,9 @@
 #pragma once
 
 #include <expected>
+#include <functional>
 #include <filesystem>
+#include <memory>
 #include <optional>
 #include <string>
 #include <utility>
@@ -47,11 +49,26 @@ public:
 
     [[nodiscard]] const UiPreferences& saved() const { return saved_; }
     [[nodiscard]] std::optional<PreferencesUpdate> save_if_changed(const std::filesystem::path& path,
-                                                                  const UiPreferences& values);
+                                                                  const UiPreferences& values,
+                                                                  bool clear_history = false);
 
 private:
     UiPreferences saved_;
     bool clear_history_pending_ = false;
+};
+
+class PreferencesWriter {
+public:
+    // The callback runs on the worker. Hosts post it to the UI thread.
+    PreferencesWriter(std::filesystem::path path, UiPreferences initial, std::function<void()> changed = {});
+    ~PreferencesWriter();
+    void submit(const UiPreferences& values);
+    [[nodiscard]] std::optional<PreferencesUpdate> status() const;
+    std::optional<PreferencesUpdate> flush();
+
+private:
+    struct Worker;
+    std::unique_ptr<Worker> worker_;
 };
 
 }

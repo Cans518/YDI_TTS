@@ -4,7 +4,7 @@ export const clock = new Intl.DateTimeFormat('zh-CN', {
   hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 })
 
-const windowCommands = new Set(['close_app', 'minimize_window', 'start_window_drag'])
+const immediateCommands = new Set(['close_app', 'minimize_window', 'start_window_drag', 'set_frame_log_visible'])
 const operationError = '操作未能完成，请稍后重试。'
 const speechTimeout = '等待播报确认超时：模块可能仍在合成，请稍候勿重复发送。'
 
@@ -23,11 +23,12 @@ export function useBridge() {
   const sending = ref(false)
   const levels = shallowReactive({})
   let command = Promise.resolve()
-  let queuedText
+  let validatedText
   let textRequest
 
   function update(next) {
-    document.documentElement.dataset.theme = next.resolved_theme
+    if (next.resolved_theme !== state.value?.resolved_theme)
+      document.documentElement.dataset.theme = next.resolved_theme
     state.value = next
     for (const name of Object.keys(levels)) {
       const pending = levels[name]
@@ -35,11 +36,16 @@ export function useBridge() {
     }
   }
 
+  function updateFrames(log) {
+    if (log.revision === undefined || !(log.revision < frames.value.revision))
+      frames.value = log
+  }
+
   async function connect() {
     const initial = await rpc.get_initial_state()
-    queuedText = text.value = initial.text
+    validatedText = text.value = initial.text
     window.__YDI_ON_STATE__ = update
-    window.__YDI_ON_FRAMES__ = log => { frames.value = log }
+    window.__YDI_ON_FRAMES__ = updateFrames
     update(initial)
   }
 
@@ -49,9 +55,14 @@ export function useBridge() {
     return result
   }
 
+  function showNotice(message, tone) {
+    if (notice.value?.message !== message || notice.value?.tone !== tone)
+      notice.value = { message, tone }
+  }
+
   function reportError(error, message = operationError) {
     console.error(error)
-    notice.value = { message, tone: 'error' }
+    showNotice(message, 'error')
   }
 
   async function handle(task) {
@@ -69,31 +80,33 @@ export function useBridge() {
 
   function call(method, ...args) {
     const task = () => rpc[method](...args)
-    return windowCommands.has(method) ? handle(task) : run(task)
+    return immediateCommands.has(method) ? handle(task) : run(task)
+  }
+
+  async function flushText(value) {
+    if (validatedText === value) return
+    validatedText = undefined
+    if (await rpc.set_text(value) === false) throw new Error('Text validation request rejected')
+    validatedText = value
   }
 
   function syncText() {
-    if (queuedText !== text.value) {
-      const value = text.value
-      queuedText = value
-      const request = enqueue(() => rpc.set_text(value))
-      textRequest = request
-      request.then(() => {
-        if (textRequest === request) textRequest = undefined
-      }, error => {
-        if (textRequest === request) {
-          queuedText = undefined
-          textRequest = undefined
-        }
-        reportError(error)
-      })
-    }
-    return textRequest
+    if (textRequest || composing.value || sending.value || validatedText === text.value) return
+    const value = text.value
+    textRequest = enqueue(() => flushText(value))
+    textRequest.then(() => {
+      textRequest = undefined
+      syncText()
+    }, error => {
+      textRequest = undefined
+      reportError(error)
+      if (value !== text.value) syncText()
+    })
   }
 
   function edit(value) {
     text.value = value
-    if (!composing.value) syncText()
+    syncText()
   }
 
   const validation = computed(() => {
@@ -105,21 +118,22 @@ export function useBridge() {
 
   async function send() {
     if (!canSend.value) return
+    const value = text.value
     sending.value = true
     let submitted = false
     try {
-      const validationRequest = syncText()
       const accepted = await enqueue(async () => {
-        await validationRequest
+        await flushText(value)
         submitted = true
         return rpc.send_speech()
       })
       if (accepted !== false) return
-      notice.value = { message: operationError, tone: 'error' }
+      showNotice(operationError, 'error')
     } catch (error) {
       reportError(error, submitted ? speechTimeout : operationError)
     } finally {
       sending.value = false
+      if (value !== text.value) syncText()
     }
     void enqueue(async () => update(await rpc.get_initial_state())).catch(console.error)
   }
@@ -140,5 +154,5 @@ export function useBridge() {
   }
 
   return { rpc, state, frames, notice, text, composing, sending, validation, canSend, levels,
-    connect, run, call, edit, send, setLevel }
+    connect, run, call, edit, send, setLevel, updateFrames, showNotice }
 }

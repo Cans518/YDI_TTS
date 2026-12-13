@@ -68,14 +68,15 @@ struct State {
 };
 
 struct Frame {
+    std::uint64_t id;
     Milliseconds timestamp_ms;
     std::string_view direction;
     std::string hex;
 };
 
 struct Frames {
+    std::uint64_t revision;
     std::vector<Frame> entries;
-    std::string copy_text;
 };
 
 namespace {
@@ -169,9 +170,11 @@ glz::raw_json serialize_state(const UiState& state, bool dark, bool smoke_test,
 
 glz::raw_json serialize_frames(const FrameLog& log)
 {
-    Frames frames{{}, log.copy_text()};
+    Frames frames{log.revision(), {}};
+    frames.entries.reserve(log.entries().size());
     for (const auto& frame : log.entries())
-        frames.entries.push_back({frame.timestamp_ms, frame.direction == FrameDirection::Tx ? "tx" : "rx", frame.hex()});
+        frames.entries.push_back({frame.id, frame.timestamp_ms, frame.direction == FrameDirection::Tx ? "tx" : "rx",
+                                  frame.hex()});
     return encode(frames);
 }
 

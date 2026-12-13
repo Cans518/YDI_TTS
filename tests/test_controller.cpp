@@ -8,6 +8,24 @@
 
 using namespace ydi;
 
+TEST_CASE("frame log IDs survive eviction and clear" * doctest::test_suite("controller"))
+{
+    FrameLog log(2);
+    log.record(1, FrameDirection::Tx, ByteView("\x00\xff", 2));
+    log.record(2, FrameDirection::Rx, "\x4f");
+    REQUIRE(log.entries().size() == 2);
+    const auto retained = log.entries().back().id;
+    CHECK(log.entries().front().hex() == "00 FF");
+    CHECK(log.copy_text() == "1 ms TX 00 FF\n2 ms RX 4F\n");
+    CHECK(retained > log.entries().front().id);
+    log.record(3, FrameDirection::Tx, "A");
+    CHECK(log.entries().front().id == retained);
+    const auto latest = log.entries().back().id;
+    log.clear();
+    log.record(4, FrameDirection::Rx, "B");
+    CHECK(log.entries().front().id > latest);
+}
+
 namespace {
 
 struct Workflow {

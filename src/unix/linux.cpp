@@ -1,12 +1,56 @@
 #include "window.hpp"
+#include <glib-unix.h>
 #include <webkit2/webkit2.h>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <utility>
 
 static GtkWindow* win;
 static WebKitWebView* view;
 static std::string entry;
+static desktop::SerialWatch watched;
+static guint serial_source, timer_source;
+
+static void remove_source(guint& source)
+{
+    if (source) g_source_remove(std::exchange(source, 0));
+}
+
+void desktop::post(std::function<void()> task)
+{
+    g_idle_add_full(G_PRIORITY_DEFAULT, [](gpointer data) -> gboolean {
+        (*static_cast<std::function<void()>*>(data))();
+        return G_SOURCE_REMOVE;
+    }, new std::function<void()>(std::move(task)), [](gpointer data) {
+        delete static_cast<std::function<void()>*>(data);
+    });
+}
+
+void desktop::update_event_sources()
+{
+    const auto next = serial_watch();
+    if (watched != next) {
+        remove_source(serial_source);
+        watched = next;
+        if (next.fd >= 0) {
+            const auto events = static_cast<GIOCondition>(G_IO_IN | G_IO_ERR | G_IO_HUP | G_IO_NVAL
+                                                        | (next.writable ? G_IO_OUT : 0));
+            serial_source = g_unix_fd_add(next.fd, events, [](gint, GIOCondition, gpointer) -> gboolean {
+                serial_io();
+                return G_SOURCE_CONTINUE;
+            }, nullptr);
+        }
+    }
+    remove_source(timer_source);
+    if (const auto delay = next_delay_ms()) {
+        timer_source = g_timeout_add(static_cast<guint>(*delay), [](gpointer) -> gboolean {
+            timer_source = 0;
+            timer_due();
+            return G_SOURCE_REMOVE;
+        }, nullptr);
+    }
+}
 
 static gboolean load_failed(WebKitWebView*, WebKitLoadEvent, gchar* uri, GError* error, gpointer)
 {
@@ -83,6 +127,14 @@ int main(int argc, char** argv)
     webkit_web_view_load_uri(view, uri);
     g_free(uri);
     gtk_widget_show_all(GTK_WIDGET(win));
-    g_timeout_add(10, [](gpointer) -> gboolean { desktop::tick(); return TRUE; }, nullptr);
+    desktop::update_event_sources();
+    const auto port_timer = g_timeout_add(2500, [](gpointer) -> gboolean {
+        desktop::refresh_ports();
+        return G_SOURCE_CONTINUE;
+    }, nullptr);
     gtk_main();
+    g_source_remove(port_timer);
+    remove_source(serial_source);
+    remove_source(timer_source);
+    desktop::shutdown();
 }

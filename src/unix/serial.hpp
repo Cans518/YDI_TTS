@@ -21,7 +21,8 @@ class Serial final : public ISerialTransport {
     };
 
     static constexpr std::size_t ReceiveLimit = 64 * 1024;
-    int fd = -1;
+    int descriptor_ = -1;
+    std::uint64_t generation_ = 0;
     WriteId last_write_id = 0;
     std::deque<WriteRequest> writes;
     std::deque<ReceiveBatch> received;
@@ -40,6 +41,24 @@ class Serial final : public ISerialTransport {
         return false;
     }
 
+    short poll_events(short interests)
+    {
+        pollfd descriptor{descriptor_, interests, 0};
+        int result;
+        do {
+            result = ::poll(&descriptor, 1, 0);
+        } while (result < 0 && errno == EINTR);
+        if (result < 0)
+            fail(std::strerror(errno));
+        return descriptor.revents;
+    }
+
+    void disconnect()
+    {
+        close();
+        notify(Event::Error);
+    }
+
     bool flush()
     {
         while (!writes.empty()) {
@@ -47,7 +66,7 @@ class Serial final : public ISerialTransport {
             if (!collect())
                 return false;
             auto& request = writes.front();
-            const auto n = ::write(fd, request.bytes.data() + request.offset,
+            const auto n = ::write(descriptor_, request.bytes.data() + request.offset,
                                    request.bytes.size() - request.offset);
             if (n < 0) {
                 if (errno == EINTR) continue;
@@ -71,20 +90,17 @@ class Serial final : public ISerialTransport {
             return false;
         char buffer[4096];
         while (true) {
-            pollfd descriptor{fd, POLLIN, 0};
-            if (::poll(&descriptor, 1, 0) < 0) {
-                if (errno == EINTR) continue;
-                return fail(std::strerror(errno));
-            }
-            if (!(descriptor.revents & POLLIN)) {
-                if (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL))
+            const auto events = poll_events(POLLIN);
+            if (failed) return false;
+            if (!(events & POLLIN)) {
+                if (events & (POLLERR | POLLHUP | POLLNVAL))
                     return fail("串口已断开");
                 return true;
             }
-            const auto n = ::read(fd, buffer, sizeof buffer);
+            const auto n = ::read(descriptor_, buffer, sizeof buffer);
             if (n < 0) {
                 if (errno == EINTR) continue;
-                if (would_block(errno) && !(descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)))
+                if (would_block(errno) && !(events & (POLLERR | POLLHUP | POLLNVAL)))
                     return true;
                 return fail(std::strerror(errno));
             }
@@ -132,15 +148,15 @@ public:
     {
         close();
         if (settings != SerialSettings{}) return false;
-        fd = ::open(std::string(port).c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
+        descriptor_ = ::open(std::string(port).c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
         termios config{};
-        if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0 && tcgetattr(fd, &config) == 0) {
+        if (descriptor_ >= 0 && flock(descriptor_, LOCK_EX | LOCK_NB) == 0 && tcgetattr(descriptor_, &config) == 0) {
             cfmakeraw(&config);
             config.c_cflag = CS8 | CLOCAL | CREAD;
             config.c_iflag = 0;
             config.c_cc[VMIN] = 1;
             config.c_cc[VTIME] = 0;
-            if (!cfsetspeed(&config, B115200) && !tcsetattr(fd, TCSAFLUSH, &config)) {
+            if (!cfsetspeed(&config, B115200) && !tcsetattr(descriptor_, TCSAFLUSH, &config)) {
                 error.clear();
                 return true;
             }
@@ -151,14 +167,22 @@ public:
     }
     void close() noexcept override
     {
-        if (fd >= 0) ::close(std::exchange(fd, -1));
+        if (descriptor_ >= 0) {
+            // A retired macOS dispatch source may still hold a duplicate descriptor.
+            flock(descriptor_, LOCK_UN);
+            ::close(std::exchange(descriptor_, -1));
+            ++generation_;
+        }
         last_write_id = 0;
         writes.clear();
         received.clear();
         received_bytes = 0;
         failed = false;
     }
-    bool is_open() const noexcept override { return fd >= 0; }
+    [[nodiscard]] int fd() const noexcept { return descriptor_; }
+    [[nodiscard]] bool wants_write() const noexcept { return !writes.empty(); }
+    [[nodiscard]] std::uint64_t generation() const noexcept { return generation_; }
+    bool is_open() const noexcept override { return fd() >= 0; }
     bool can_read() const noexcept override { return is_open(); }
     bool can_write() const noexcept override { return is_open(); }
     std::string error_message() const override { return error; }
@@ -173,17 +197,27 @@ public:
     }
     std::deque<ReceiveBatch> read_available() override
     {
-        if (is_open() && !collect()) return {};
+        if (is_open() && !collect()) {
+            disconnect();
+            return {};
+        }
         received_bytes = 0;
         return std::exchange(received, {});
     }
     void tick()
     {
         if (!is_open()) return;
-        if (!flush() || !collect()) {
-            close();
-            notify(Event::Error);
-        } else if (!received.empty()) notify(Event::Readable);
+        const auto events = poll_events(POLLIN | (wants_write() ? POLLOUT : 0));
+        if (failed || ((events & POLLOUT) && !flush())
+            || ((events & (POLLIN | POLLERR | POLLHUP | POLLNVAL)) && !collect())) {
+            disconnect();
+        } else {
+            notify_buffered();
+        }
+    }
+    void notify_buffered()
+    {
+        if (!received.empty()) notify(Event::Readable);
     }
 };
 }

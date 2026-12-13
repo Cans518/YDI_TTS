@@ -36,11 +36,14 @@ export function useNoticeCarousel(notice, line, footer) {
   const canvas = document.createElement('canvas').getContext('2d')
   let timer
   let observer
+  const message = computed(() => notice.value.message)
+  const tone = computed(() => notice.value.tone)
   const pages = computed(() => {
-    const { message, tone } = notice.value
-    if (tone === 'busy') return [{ text: message, tone }]
-    const messages = width.value ? paginate(message, text => canvas.measureText(text).width <= width.value) : [message]
-    return [...messages.map(text => ({ text, tone })), ...tips.map(text => ({ text, tone: 'info' }))]
+    const text = message.value
+    const currentTone = tone.value
+    if (currentTone === 'busy') return [{ text, tone: currentTone }]
+    const messages = width.value ? paginate(text, candidate => canvas.measureText(candidate).width <= width.value) : [text]
+    return [...messages.map(text => ({ text, tone: currentTone })), ...tips.map(text => ({ text, tone: 'info' }))]
   })
   const page = computed(() => pages.value[index.value] ?? pages.value[0])
 

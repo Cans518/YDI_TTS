@@ -5,7 +5,7 @@
 
 namespace ydi {
 struct SerialTestAccess {
-    static void adopt(Serial& port, int fd) { port.fd = fd; }
+    static void adopt(Serial& port, int fd) { port.descriptor_ = fd; }
 };
 }
 
@@ -83,6 +83,8 @@ TEST_CASE("POSIX serial keeps old receive IDs through partial and queued writes"
     const ydi::Bytes frame(1024 * 1024, 'A');
     REQUIRE(port.write(frame, 8) == static_cast<std::ptrdiff_t>(frame.size()));
     REQUIRE(port.write("second", 9) == 6);
+    CHECK(port.fd() >= 0);
+    CHECK(port.wants_write());
     REQUIRE(write(pair.peer, "during", 6) == 6);
     port.tick();
     auto batches = port.read_available();
@@ -101,6 +103,7 @@ TEST_CASE("POSIX serial keeps old receive IDs through partial and queued writes"
         submitted.append(buffer, static_cast<std::size_t>(size));
     }
     CHECK(submitted == frame + "second");
+    CHECK_FALSE(port.wants_write());
     REQUIRE(write(pair.peer, "reply", 5) == 5);
     batches = port.read_available();
     REQUIRE(batches.size() == 1);

@@ -10,6 +10,7 @@ namespace ydi {
 enum class FrameDirection { Tx, Rx };
 
 struct FrameEntry {
+    std::uint64_t id;
     Milliseconds timestamp_ms;
     FrameDirection direction;
     Bytes bytes;

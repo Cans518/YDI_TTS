@@ -8,7 +8,9 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
+#include <condition_variable>
 #include <fstream>
+#include <mutex>
 #include <ranges>
 #include <string_view>
 #include <thread>
@@ -367,9 +369,10 @@ PreferencesUpdate update_preferences(const std::filesystem::path& path, const Ui
 }
 
 std::optional<PreferencesUpdate> PreferencesBaseline::save_if_changed(const std::filesystem::path& path,
-                                                                      const UiPreferences& values)
+                                                                      const UiPreferences& values,
+                                                                      bool clear_history)
 {
-    if (values.recent_history.empty() && !saved_.recent_history.empty())
+    if (clear_history || (values.recent_history.empty() && !saved_.recent_history.empty()))
         clear_history_pending_ = true;
     if (values == saved_ && !clear_history_pending_)
         return std::nullopt;
@@ -380,6 +383,111 @@ std::optional<PreferencesUpdate> PreferencesBaseline::save_if_changed(const std:
         clear_history_pending_ = false;
     }
     return result;
+}
+
+struct PreferencesWriter::Worker {
+    Worker(std::filesystem::path path, UiPreferences initial, std::function<void()> changed)
+        : path(std::move(path)), baseline(initial), latest(std::move(initial)), changed(std::move(changed)),
+          thread([this] { run(); }) {}
+
+    ~Worker()
+    {
+        {
+            const std::lock_guard lock(mutex);
+            stopping = true;
+        }
+        wake.notify_all();
+        thread.join();
+    }
+
+    struct Request {
+        UiPreferences values;
+        bool clear_history;
+    };
+
+    void run()
+    {
+        std::unique_lock lock(mutex);
+        for (;;) {
+            wake.wait(lock, [this] { return stopping || pending.has_value(); });
+            if (stopping)
+                return;
+            auto request = std::move(*pending);
+            pending.reset();
+            writing = true;
+            lock.unlock();
+            auto result = PreferencesUpdate::Failed;
+            try {
+                result = baseline.save_if_changed(path, request.values, request.clear_history)
+                    .value_or(PreferencesUpdate::Saved);
+            } catch (const std::exception&) {
+                // A failed allocation or filesystem operation leaves the saved baseline unchanged.
+            }
+            lock.lock();
+            const bool report = !pending && status != result;
+            if (!pending)
+                status = result;
+            lock.unlock();
+            if (report && changed) {
+                try {
+                    changed();
+                } catch (const std::exception&) {
+                    // Retain the result for flush() if posting to the host fails.
+                }
+            }
+            lock.lock();
+            writing = false;
+            wake.notify_all();
+        }
+    }
+
+    const std::filesystem::path path;
+    PreferencesBaseline baseline;
+    mutable std::mutex mutex;
+    std::condition_variable wake;
+    UiPreferences latest;
+    std::optional<Request> pending;
+    std::optional<PreferencesUpdate> status;
+    bool writing = false;
+    bool stopping = false;
+    const std::function<void()> changed;
+    std::thread thread;
+};
+
+PreferencesWriter::PreferencesWriter(std::filesystem::path path, UiPreferences initial, std::function<void()> changed)
+    : worker_(std::make_unique<Worker>(std::move(path), std::move(initial), std::move(changed))) {}
+
+PreferencesWriter::~PreferencesWriter()
+{
+    flush();
+}
+
+void PreferencesWriter::submit(const UiPreferences& values)
+{
+    auto& worker = *worker_;
+    const std::lock_guard lock(worker.mutex);
+    if (values == worker.latest && (worker.pending || worker.writing
+        || !worker.status || worker.status == PreferencesUpdate::Saved))
+        return;
+
+    const bool clear_history = (worker.pending && worker.pending->clear_history)
+        || (!worker.latest.recent_history.empty() && values.recent_history.empty());
+    worker.latest = values;
+    worker.pending = Worker::Request{values, clear_history};
+    worker.wake.notify_all();
+}
+
+std::optional<PreferencesUpdate> PreferencesWriter::status() const
+{
+    const std::lock_guard lock(worker_->mutex);
+    return worker_->status;
+}
+
+std::optional<PreferencesUpdate> PreferencesWriter::flush()
+{
+    std::unique_lock lock(worker_->mutex);
+    worker_->wake.wait(lock, [this] { return !worker_->writing && !worker_->pending; });
+    return worker_->status;
 }
 
 }

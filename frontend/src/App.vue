@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { TooltipProvider } from 'reka-ui'
 import { useBridge, voiceName } from './composables/useBridge.js'
 import ActionBar from './components/ActionBar.vue'
@@ -30,7 +30,7 @@ const soundOpen = computed({ get: () => drawer.value === 'sound', set: value => 
 const frameOpen = computed({ get: () => drawer.value === 'frames', set: value => { if (!value) closeDrawer() } })
 const parameters = [['volume', '音量', 'purple'], ['speed', '语速', 'teal']]
 
-const activeNotice = computed(() => {
+function currentNotice() {
   const { preferences_error, speech_wait, hotplug_notice, tone, connected, notice: message, confirmed, voices } = state.value
   if (preferences_error) return { message: preferences_error, tone: 'error' }
   if (speech_wait) {
@@ -46,6 +46,11 @@ const activeNotice = computed(() => {
     return { message: '已读取 · 音量 ' + volume + ' · 语速 ' + speed + ' · 音调 ' + pitch + ' · ' + voice, tone }
   }
   return { message, tone }
+}
+const activeNotice = computed(previous => {
+  const next = currentNotice()
+  return previous?.message === next.message && previous.tone === next.tone
+    && previous.announcement === next.announcement ? previous : next
 })
 watch(() => state.value?.notice, () => { notice.value = undefined })
 watch(() => state.value?.focus_text_request, (next, previous) => {
@@ -81,7 +86,7 @@ function favorite() {
   const value = text.value
   focusText()
   bridge.run(async () => {
-    if (await rpc.add_quick_phrase(value)) notice.value = { message: '已添加到「我的收藏」。', tone: 'success' }
+    if (await rpc.add_quick_phrase(value)) bridge.showNotice('已添加到「我的收藏」。', 'success')
   })
 }
 
@@ -96,19 +101,14 @@ function openFrames() {
   if (drawerActive.value) return
   drawerAnchor = null
   drawer.value = 'frames'
-  return bridge.run(async () => { frames.value = await rpc.get_frame_log() })
 }
 
-const clearFramesError = new Error('Could not clear the frame log')
-async function frameCommand(method, ...args) {
-  const result = await call(method, ...args)
-  if (method === 'clear_frame_log' && result === false) throw clearFramesError
-  return result
-}
-onErrorCaptured(error => {
-  // The bridge has already reported the failure. Abort the drawer's success feedback.
-  if (error === clearFramesError) return false
-})
+watch(frameOpen, async (visible, _, onCleanup) => {
+  let active = true
+  onCleanup(() => { active = false })
+  const snapshot = await call('set_frame_log_visible', visible)
+  if (active && visible && snapshot) bridge.updateFrames(snapshot)
+}, { flush: 'sync' })
 
 function closeDrawer() {
   drawerClosing.value = true
@@ -165,8 +165,8 @@ function onKey(event) {
 async function loadMedia() {
   const background = new Image()
   background.src = import.meta.env.BASE_URL + 'images/background.webp'
-  await Promise.all([background.decode(),
-    ...Array.from(document.querySelectorAll('.brand-links img'), image => image.decode())])
+  void Promise.allSettled(Array.from(document.querySelectorAll('.brand-links img'), image => image.decode()))
+  await background.decode()
 }
 
 onMounted(async () => {
@@ -206,7 +206,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
     <template v-if="state">
       <SoundDrawer v-model:open="soundOpen" :state="state" @apply="applySound"
         @restore="restoreDrawerFocus" />
-      <FrameDrawer v-model:open="frameOpen" :frames="frames" :offset="state.clock_offset_ms" :call="frameCommand"
+      <FrameDrawer v-model:open="frameOpen" :frames="frames" :offset="state.clock_offset_ms" :call="call"
         @restore="restoreDrawerFocus" />
     </template>
     <p v-if="startupError.value" class="startup-error" role="alert">{{ startupError.value }}</p>
