@@ -10,7 +10,7 @@ import ParameterSliderRow from './ParameterSliderRow.vue'
 const props = defineProps({ state: Object })
 const emit = defineEmits(['apply', 'restore'])
 const open = defineModel('open')
-const draft = reactive({ voice_id: 0, pitch_level: 0 })
+const draft = reactive({ ...props.state.confirmed_sound })
 const voices = useTemplateRef('voices')
 const voiceColumns = 4
 let edited = false
@@ -19,7 +19,7 @@ watch(open, value => {
     edited = false
     Object.assign(draft, props.state.confirmed_sound)
   }
-})
+}, { flush: 'sync' })
 watch(() => props.state.confirmed_sound, sound => {
   if (open.value && !edited) Object.assign(draft, sound)
 })

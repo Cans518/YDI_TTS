@@ -49,7 +49,7 @@ check_app() {
 }
 if [[ $platform == Linux ]]; then
   strip --strip-unneeded build/stage/YDI_TTS
-  check_app xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 build/stage/YDI_TTS
+  check_app xvfb-run -a dbus-run-session -- env GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 GTK_A11Y=none WEBKIT_DISABLE_DMABUF_RENDERER=1 WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 build/stage/YDI_TTS
   tar cf - -C build/stage . | gzip -9 > packages/YDI_TTS-Linux-x86_64.tar.gz
 else
   strip -x build/stage/YDI_TTS.app/Contents/MacOS/YDI_TTS
