@@ -31,6 +31,9 @@ jobs:
           key: vcpkg-${{ matrix.os }}-${{ hashFiles('vcpkg*.json', 'vcpkg-ports/**') }}
       - shell: bash
         run: |
+          baseline=$(node -p "require('./vcpkg.json')['builtin-baseline']")
+          git -C "$VCPKG_INSTALLATION_ROOT" fetch --depth=1 https://github.com/microsoft/vcpkg.git "$baseline"
+          git -C "$VCPKG_INSTALLATION_ROOT" checkout --detach "$baseline"
           mkdir -p ~/vcpkg-cache
           echo "VCPKG_DEFAULT_BINARY_CACHE=$(cd ~/vcpkg-cache && pwd -W 2>/dev/null || echo "$HOME/vcpkg-cache")" >> "$GITHUB_ENV"
           npm --prefix frontend ci
