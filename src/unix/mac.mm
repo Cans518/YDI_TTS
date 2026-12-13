@@ -15,7 +15,10 @@
 - (void)webView:(WKWebView*)webView decidePolicyForNavigationAction:(WKNavigationAction*)action
     decisionHandler:(void (^)(WKNavigationActionPolicy))decide
 {
-    BOOL local = action.targetFrame.mainFrame && [action.request.URL isEqual:self.entry];
+    NSURL* url = action.request.URL;
+    BOOL local = url.isFileURL && [url.path.stringByResolvingSymlinksInPath
+        isEqualToString:self.entry.path.stringByResolvingSymlinksInPath];
+    if (!local) NSLog(@"Blocked navigation to %@", url);
     decide(local ? WKNavigationActionPolicyAllow : WKNavigationActionPolicyCancel);
 }
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
