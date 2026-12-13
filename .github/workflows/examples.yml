@@ -1,0 +1,192 @@
+name: Test examples
+on:
+  push:
+    branches: [main]
+    paths: ['example/**', '.github/workflows/examples.yml']
+  pull_request:
+    paths: ['example/**', '.github/workflows/examples.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: MSVC protocol and CLI checks
+        shell: cmd
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat" || exit /b 1
+          mkdir "%RUNNER_TEMP%\ydi-msvc" || exit /b 1
+          cd /d "%RUNNER_TEMP%\ydi-msvc" || exit /b 1
+          cl /nologo /TC /std:c11 /utf-8 /W4 /WX "%GITHUB_WORKSPACE%\example\c\main.c" /Fo:c-protocol.obj /Fe:c-protocol.exe || exit /b 1
+          cl /nologo /TP /std:c++17 /EHsc /utf-8 /W4 /WX "%GITHUB_WORKSPACE%\example\cpp\main.cpp" /Fo:cpp-protocol.obj /Fe:cpp-protocol.exe || exit /b 1
+          cl /nologo /TC /std:c11 /utf-8 /W4 /WX "%GITHUB_WORKSPACE%\example\c\demo_windows.c" /Fo:c-serial.obj /Fe:c-serial.exe || exit /b 1
+          cl /nologo /TP /std:c++17 /EHsc /utf-8 /W4 /WX "%GITHUB_WORKSPACE%\example\cpp\demo_windows.cpp" /Fo:cpp-serial.obj /Fe:cpp-serial.exe || exit /b 1
+          c-protocol.exe || exit /b 1
+          cpp-protocol.exe || exit /b 1
+          c-serial.exe --help || exit /b 1
+          cpp-serial.exe --help || exit /b 1
+          c-serial.exe
+          if not errorlevel 1 exit /b 1
+          cpp-serial.exe
+          if not errorlevel 1 exit /b 1
+          exit /b 0
+      - name: MinGW protocol and CLI checks
+        shell: bash
+        run: |
+          if ! command -v gcc >/dev/null || ! command -v g++ >/dev/null; then
+            echo 'MinGW GCC/G++ unavailable; skipping.'
+            exit 0
+          fi
+          export PATH="$(dirname "$(command -v g++)"):$PATH"
+          build_dir=$(mktemp -d)
+          gcc -std=c99 -Wall -Wextra -Werror example/c/main.c -o "$build_dir/c-protocol.exe"
+          g++ -std=c++17 -Wall -Wextra -Werror example/cpp/main.cpp -o "$build_dir/cpp-protocol.exe"
+          gcc -std=c99 -Wall -Wextra -Werror example/c/demo_windows.c -o "$build_dir/c-serial.exe"
+          g++ -std=c++17 -Wall -Wextra -Werror example/cpp/demo_windows.cpp -o "$build_dir/cpp-serial.exe"
+          "$build_dir/c-protocol.exe"
+          "$build_dir/cpp-protocol.exe"
+          for demo in "$build_dir/c-serial.exe" "$build_dir/cpp-serial.exe"; do
+            "$demo" --help
+            if "$demo"; then
+              echo "$demo accepted a missing port" >&2
+              exit 1
+            fi
+          done
+      - name: Python protocol and CLI checks
+        shell: cmd
+        env:
+          PYTHONUTF8: '1'
+        run: |
+          python -S -m unittest discover -s example/python -v || exit /b 1
+          python -m pip install -r example/python/requirements.txt || exit /b 1
+          python -m unittest discover -s example/python -v || exit /b 1
+          python example/python/demo.py --help || exit /b 1
+
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build and test C and C++ examples
+        shell: bash
+        run: |
+          build_dir=$(mktemp -d)
+          gcc -std=c99 -Wall -Wextra -Werror example/c/main.c -o "$build_dir/c-protocol"
+          g++ -std=c++17 -Wall -Wextra -Werror example/cpp/main.cpp -o "$build_dir/cpp-protocol"
+          "$build_dir/c-protocol"
+          "$build_dir/cpp-protocol"
+
+          gcc -std=c99 -Wall -Wextra -Werror example/c/demo_linux.c -o "$build_dir/c-serial-gcc"
+          g++ -std=c++17 -Wall -Wextra -Werror example/cpp/demo_linux.cpp -o "$build_dir/cpp-serial-gcc"
+          if command -v clang >/dev/null && command -v clang++ >/dev/null; then
+            clang -std=c99 -Wall -Wextra -Werror example/c/demo_linux.c -o "$build_dir/c-serial-clang"
+            clang++ -std=c++17 -Wall -Wextra -Werror example/cpp/demo_linux.cpp -o "$build_dir/cpp-serial-clang"
+          fi
+
+          python3 - "$build_dir"/*-serial-* <<'PY'
+          import contextlib
+          import os
+          import select
+          import subprocess
+          import sys
+          import time
+
+          STATUS = bytes([0x5E, 0x4F, 0x45]) + bytes(10)
+          CONFIG = bytes([0x5F, 0x45, 0x4F, 12, 4, 9, 56]) + bytes(11)
+          ACK = b'\x4f'
+          GAP_NS = 35_000_000
+
+
+          def text_frame(payload):
+              return b'\xfd' + (len(payload) + 2).to_bytes(2, 'big') + b'\x01\x01' + payload
+
+
+          def read_frame(master, length):
+              deadline = time.monotonic() + 3
+              frame = bytearray()
+              first_byte_at = None
+              while len(frame) < length:
+                  remaining = max(0, deadline - time.monotonic())
+                  if not select.select([master], [], [], remaining)[0]:
+                      raise AssertionError(f'Timed out reading frame, got {frame.hex(" ")}')
+                  chunk = os.read(master, 4096)
+                  if not chunk:
+                      raise AssertionError('PTY closed while reading a frame')
+                  if first_byte_at is None:
+                      first_byte_at = time.monotonic_ns()
+                  frame.extend(chunk)
+              return bytes(frame), first_byte_at
+
+
+          def run_serial_demo(demo, args, gbk):
+              requests = [
+                  (bytes.fromhex('FD 00 01 21'), STATUS + CONFIG + ACK),
+                  (bytes.fromhex('FD 00 01 05'), ACK + STATUS + CONFIG),
+                  (text_frame(b'[v6]'), STATUS + CONFIG + ACK),
+                  (text_frame(gbk), STATUS + CONFIG + ACK),
+              ]
+              with contextlib.ExitStack() as ports:
+                  master, slave = os.openpty()
+                  ports.callback(os.close, master)
+                  ports.callback(os.close, slave)
+                  port = os.ttyname(slave)
+                  with subprocess.Popen([demo, port, *args], stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True) as process:
+                      last_reply_at = None
+                      try:
+                          for expected, reply in requests:
+                              frame, received_at = read_frame(master, len(expected))
+                              assert frame == expected, (demo, expected.hex(' '), frame.hex(' '))
+                              if last_reply_at is not None:
+                                  elapsed = received_at - last_reply_at
+                                  assert elapsed >= GAP_NS, (demo, elapsed / 1_000_000)
+
+                              # Split status/config packets and deliver the final byte separately.
+                              for fragment in (reply[:3], reply[3:15], reply[15:-1]):
+                                  assert os.write(master, fragment) == len(fragment)
+                                  time.sleep(0.005)
+                              last_reply_at = time.monotonic_ns()
+                              assert os.write(master, reply[-1:]) == 1
+
+                          stdout, stderr = process.communicate(timeout=3)
+                          assert process.returncode == 0, (demo, process.returncode, stdout, stderr)
+                          assert not select.select([master], [], [], 0)[0], (demo, 'unexpected serial data')
+                          assert 'Volume 4, speed 12, pitch 9, voice ID 56.' in stdout, stdout
+                          assert f'({3000 + len(gbk) * 500} ms timeout)' in stdout, stdout
+                          assert 'Speech acknowledged.' in stdout, stdout
+                          print(demo, args or ['default GBK'], 'OK', flush=True)
+                      finally:
+                          if process.poll() is None:
+                              process.kill()
+
+
+          for demo in sys.argv[1:]:
+              for flag in ('-h', '--help'):
+                  help_result = subprocess.run([demo, flag], check=True, capture_output=True, text=True, timeout=3)
+                  assert 'Usage:' in help_result.stdout, help_result
+              missing = subprocess.run([demo], capture_output=True, text=True, timeout=3)
+              assert missing.returncode != 0 and 'Usage:' in missing.stderr, missing
+              for invalid in ('', ' \t\u3000', '🙂', '测' * 251):
+                  rejected = subprocess.run([demo, '/dev/null', invalid], capture_output=True, text=True, timeout=3)
+                  assert rejected.returncode != 0 and '1..500 bytes' in rejected.stderr, rejected
+              run_serial_demo(demo, [], '你好，长风语音模块测试。'.encode('gbk'))
+              run_serial_demo(demo, ['串口测试，播报成功！'], '串口测试，播报成功！'.encode('gbk'))
+          PY
+      - name: Python protocol and CLI checks
+        shell: bash
+        run: |
+          python3 -S -m unittest discover -s example/python -v
+          python3 -m venv "$RUNNER_TEMP/ydi-examples-venv"
+          python="$RUNNER_TEMP/ydi-examples-venv/bin/python"
+          "$python" -m pip install -r example/python/requirements.txt
+          "$python" -m unittest discover -s example/python -v
+          "$python" example/python/demo.py --help

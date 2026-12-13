@@ -11,6 +11,7 @@
     <a href="#下载与安装">下载与安装</a> ·
     <a href="#界面预览">界面预览</a> ·
     <a href="#快速上手">快速上手</a> ·
+    <a href="#驱动集成">驱动集成</a> ·
     <a href="#相关链接">相关链接</a> ·
     <a href="https://github.com/Cans518/YDI_TTS/issues">问题反馈</a>
   </p>
@@ -102,6 +103,14 @@
 | `方向键` / `Home` / `End` | 调整已聚焦的滑块档位 |
 | `←` / `→` / `Space` | 翻阅底栏多页提示 |
 | `Alt + F4` | 关闭窗口 |
+
+## 驱动集成
+
+- **C / 单片机**　把 `ydi_tts_protocol.h` 复制到 C99 工程，包含头文件后用自己的 UART 收发组帧数据并解析响应。见 [协议头文件](example/c/ydi_tts_protocol.h)、[Windows 示例](example/c/demo_windows.c) 和 [Linux 示例](example/c/demo_linux.c)。
+- **C++**　把 `ydi_tts_protocol.hpp` 复制到 C++17 工程，包含头文件后调用组帧函数和响应解析器。见 [协议头文件](example/cpp/ydi_tts_protocol.hpp)、[Windows 示例](example/cpp/demo_windows.cpp) 和 [Linux 示例](example/cpp/demo_linux.cpp)。
+- **Python（pyserial）**　复制 `ydi_tts.py`，安装 pyserial 后导入 `YdiTtsClient`。见 [驱动](example/python/ydi_tts.py) 和 [Python 串口示例](example/python/demo.py)。
+
+编译、运行和移植步骤见 [example/README.md](example/README.md)。
 
 ## 问题反馈
 
