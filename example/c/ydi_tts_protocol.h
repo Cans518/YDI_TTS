@@ -52,7 +52,7 @@ static inline size_t ydi_text_frame(const uint8_t *payload, size_t size,
                                     uint8_t *frame, size_t capacity)
 {
     size_t length;
-    if (size == 0 || size > YDI_MAX_TEXT_BYTES || capacity < size + 5)
+    if (!payload || !frame || size == 0 || size > YDI_MAX_TEXT_BYTES || capacity < size + 5)
         return 0;
     length = size + 2;
     memmove(frame + 5, payload, size);
@@ -75,7 +75,7 @@ static inline uint32_t ydi_speech_timeout_ms(int32_t bytes, int speed)
 static inline size_t ydi_tag(uint8_t tag, int value, uint8_t *out, size_t capacity)
 {
     size_t digits;
-    if (value < 0 || value > 255)
+    if (!out || value < 0 || value > 255)
         return 0;
     digits = value >= 100 ? 3u : (value >= 10 ? 2u : 1u);
     if (capacity < digits + 3)
@@ -124,6 +124,8 @@ static inline size_t ydi_voice_command(int index, uint8_t *out, size_t capacity)
 
 static inline size_t ydi_sound_command(int pitch, int voice_id, uint8_t *out, size_t capacity)
 {
+    if (!out)
+        return 0;
     uint8_t tags[11];
     const size_t pitch_size = ydi_pitch_value_command(pitch, tags, sizeof tags);
     const size_t voice_size = ydi_voice_id_command(voice_id, tags + pitch_size, sizeof tags - pitch_size);
@@ -136,7 +138,7 @@ static inline size_t ydi_sound_command(int pitch, int voice_id, uint8_t *out, si
 
 static inline int ydi_parse_configuration(const uint8_t *reply, size_t size, YdiConfiguration *config)
 {
-    if (size != YDI_CONFIG_BYTES || reply[0] != YDI_CONFIG_HEADER ||
+    if (!reply || !config || size != YDI_CONFIG_BYTES || reply[0] != YDI_CONFIG_HEADER ||
         reply[3] < 1 || reply[3] > 30 || reply[4] > 10 || reply[5] < 1 || reply[5] > 10)
         return 0;
     *config = (YdiConfiguration){reply[4], reply[3], reply[5], reply[6]};
@@ -145,6 +147,8 @@ static inline int ydi_parse_configuration(const uint8_t *reply, size_t size, Ydi
 
 static inline void ydi_response_init(YdiResponseParser *parser, int expect_config)
 {
+    if (!parser)
+        return;
     *parser = (YdiResponseParser){0};
     parser->expect_config = expect_config;
 }
@@ -152,6 +156,10 @@ static inline void ydi_response_init(YdiResponseParser *parser, int expect_confi
 /* Feed each received chunk until a reply completes. Reinitialize before the next request. */
 static inline YdiReply ydi_response_feed(YdiResponseParser *parser, const uint8_t *chunk, size_t size)
 {
+    if (!parser)
+        return YDI_PENDING;
+    if (size > 0 && !chunk)
+        return parser->reply;
     for (size_t i = 0; i < size && parser->reply == YDI_PENDING; ++i) {
         const uint8_t code = chunk[i];
         if (parser->used != 0 || code == YDI_CONFIG_HEADER || code == YDI_STATUS_HEADER) {

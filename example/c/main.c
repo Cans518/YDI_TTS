@@ -35,6 +35,8 @@ static void check_frames(void)
     assert(ydi_text_frame(maximum, sizeof maximum, frame, sizeof frame) == 0);
     assert(ydi_text_frame(gbk, 0, frame, sizeof frame) == 0);
     assert(ydi_text_frame(gbk, sizeof gbk, frame, sizeof speech - 1) == 0);
+    assert(ydi_text_frame(NULL, sizeof gbk, frame, sizeof frame) == 0);
+    assert(ydi_text_frame(gbk, sizeof gbk, NULL, sizeof frame) == 0);
     assert(ydi_speech_timeout_ms(1, 7) == 3858);
     assert(ydi_speech_timeout_ms(501, 0) == UINT32_C(3003000));
     assert(ydi_speech_timeout_ms(-1, 31) == 3000);
@@ -68,6 +70,8 @@ static void check_commands(void)
     assert(frame[2] == 13 && memcmp(frame + 5, tag, size) == 0);
     assert(ydi_sound_command(11, 56, tag, sizeof tag) == 0);
     assert(ydi_sound_command(10, 255, tag, sizeof tag - 1) == 0);
+    assert(ydi_tag(0x76, 2, NULL, sizeof tag) == 0);
+    assert(ydi_sound_command(10, 255, NULL, sizeof tag) == 0);
     puts("Control tags and combined sound frame checked.");
 }
 
@@ -76,15 +80,25 @@ static void check_stream(void)
     const uint8_t first[] = {0x00, 0x5e, 0x4f, 0x45};
     const uint8_t middle[] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x5f, 0x45};
     const uint8_t tail[] = {0x4f, 30, 0, 1, 255, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0x4f};
+    const uint8_t valid[YDI_CONFIG_BYTES] = {0x5f, 0, 0, 30, 0, 1, 255};
     const uint8_t invalid[YDI_CONFIG_BYTES] = {0x5f, 0, 0, 31, 0, 1, 56};
     const uint8_t nak = YDI_NAK, ack = YDI_ACK;
+    YdiConfiguration config = {0};
     YdiResponseParser parser;
+
+    assert(!ydi_parse_configuration(NULL, sizeof valid, &config));
+    assert(!ydi_parse_configuration(valid, sizeof valid, NULL));
+    ydi_response_init(NULL, 0);
+    assert(ydi_response_feed(NULL, &ack, 1) == YDI_PENDING);
 
     ydi_response_init(&parser, 0);
     assert(ydi_response_feed(&parser, first, sizeof first) == YDI_PENDING);
+    assert(ydi_response_feed(&parser, NULL, 1) == YDI_PENDING);
     assert(ydi_response_feed(&parser, middle, sizeof middle) == YDI_PENDING);
     assert(ydi_response_feed(&parser, tail, sizeof tail - 1) == YDI_PENDING);
     assert(ydi_response_feed(&parser, tail + sizeof tail - 1, 1) == YDI_ACKNOWLEDGED);
+    assert(ydi_response_feed(&parser, NULL, 1) == YDI_ACKNOWLEDGED);
+    assert(ydi_response_feed(&parser, NULL, 0) == YDI_ACKNOWLEDGED);
 
     ydi_response_init(&parser, 1);
     assert(ydi_response_feed(&parser, &ack, 1) == YDI_PENDING);

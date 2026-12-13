@@ -108,7 +108,7 @@ inline Bytes sound_command(int pitch, int voice_id)
 
 inline std::optional<Configuration> parse_configuration(const std::uint8_t* reply, std::size_t size)
 {
-    if (size != config_bytes || reply[0] != config_header || reply[3] < 1 || reply[3] > 30 ||
+    if (!reply || size != config_bytes || reply[0] != config_header || reply[3] < 1 || reply[3] > 30 ||
         reply[4] > 10 || reply[5] < 1 || reply[5] > 10)
         return std::nullopt;
     return Configuration{reply[4], reply[3], reply[5], reply[6]};

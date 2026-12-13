@@ -21,7 +21,7 @@ CONFIG_BYTES, STATUS_BYTES = 18, 13
 _PACKET_SIZES = {CONFIG_HEADER: CONFIG_BYTES, STATUS_HEADER: STATUS_BYTES}
 _WHITESPACE = ('\t\n\v\f\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005'
                '\u2006\u2007\u2008\u2009\u200a\u2028\u2029\u202f\u205f\u3000')
-_SERIAL_INSTALL = '请先安装 pyserial：python -m pip install -r requirements.txt'
+_SERIAL_INSTALL = '请先安装 pyserial：python -m pip install pyserial'
 
 
 @dataclass(frozen=True)

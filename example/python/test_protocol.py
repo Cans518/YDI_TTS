@@ -226,11 +226,14 @@ class ClientTests(unittest.TestCase):
                 client.test_connection()
 
     def test_pyserial_is_only_needed_for_real_ports(self):
+        message = '请先安装 pyserial：python -m pip install pyserial'
         with patch.dict(sys.modules, {'serial': None}):
-            with self.assertRaisesRegex(RuntimeError, 'pip install -r requirements.txt'):
+            with self.assertRaises(RuntimeError) as client_error:
                 tts.YdiTtsClient('fake')
-            with self.assertRaisesRegex(RuntimeError, 'pip install -r requirements.txt'):
+            with self.assertRaises(RuntimeError) as list_error:
                 tts.list_ports()
+        self.assertEqual(str(client_error.exception), message)
+        self.assertEqual(str(list_error.exception), message)
 
 
 if __name__ == '__main__':

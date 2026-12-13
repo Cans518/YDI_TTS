@@ -92,6 +92,7 @@ int main()
 
     ResponseParser rejected(ExpectedReply::Configuration);
     assert(rejected.feed({nak}) == Reply::Rejected);
+    assert(parse_configuration(nullptr, config_bytes) == std::nullopt);
     ResponseParser invalid(ExpectedReply::Configuration);
     Bytes packet(config_bytes);
     packet[0] = config_header;
