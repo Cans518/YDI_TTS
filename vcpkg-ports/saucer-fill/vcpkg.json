@@ -4,5 +4,8 @@
   "description": "Saucer standard library polyfill configuration",
   "homepage": "https://github.com/saucer/fill",
   "license": "MIT",
-  "supports": "windows & x64 & !uwp"
+  "supports": "(windows & x64 & !uwp) | linux | osx",
+  "dependencies": [
+    { "name": "range-v3", "platform": "osx" }
+  ]
 }

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <deque>
 #include <functional>
+#include <mutex>
 #include <utility>
 
 namespace ydi {
@@ -33,6 +34,7 @@ public:
 
     virtual ~ISerialTransport()
     {
+        // Derived transports have stopped their I/O workers before this runs.
         if (auto handler = std::move(handler_))
             handler(Event::Destroyed);
     }
@@ -50,10 +52,18 @@ public:
     virtual std::deque<ReceiveBatch> read_available() = 0;
     [[nodiscard]] virtual std::string error_message() const = 0;
 
-    void set_event_handler(Handler handler) { handler_ = std::move(handler); }
+    void set_event_handler(Handler handler)
+    {
+        const std::scoped_lock lock(handler_mutex_);
+        handler_ = std::move(handler);
+    }
 
 protected:
-    [[nodiscard]] Handler event_handler() const { return handler_; }
+    [[nodiscard]] Handler event_handler() const
+    {
+        const std::scoped_lock lock(handler_mutex_);
+        return handler_;
+    }
     void notify(Event event)
     {
         if (auto handler = event_handler())
@@ -61,6 +71,7 @@ protected:
     }
 
 private:
+    mutable std::mutex handler_mutex_;
     Handler handler_;
 };
 

@@ -28,7 +28,7 @@
 
 | 依赖包 | 版本 | 来源 | 用途与许可说明 |
 | --- | --- | --- | --- |
-| `saucer` | 8.0.5 | 仓内 overlay | 原生窗口与 WebView2 宿主，包含环境及控制器创建错误处理补丁（MIT） |
+| `saucer` | 8.0.5 | 仓内 overlay | 原生窗口与 WebView2、WebKitGTK 6.0、WKWebView 宿主，包含 WebView2 环境及控制器创建错误处理补丁（MIT） |
 | `glaze` | 9.1.0 | vcpkg 内置 | 偏好配置与 WebView RPC 的 JSON 序列化（MIT） |
 | `coco` | 4.3.0 | 仓内 overlay | Saucer 协程基础组件（MIT） |
 | `curve-ereignis` | 6.3.0 | 仓内 overlay | Saucer 事件分发库（MIT） |
@@ -36,7 +36,9 @@
 | `curve-flagpp` | 3.1.0 | vcpkg 内置 | Saucer 枚举位运算工具（MIT） |
 | `curve-rebind` | 5.3.1 | vcpkg 内置 | Saucer C++ 反射工具（MIT） |
 | `polo` | 1.0.2 | 仓内 overlay | Saucer 资源池工具（MIT） |
-| `saucer-fill` | 1.3.0 | 仓内 overlay | Saucer 标准库兼容层，采用 MSVC 标准库实现（MIT） |
+| `saucer-fill` | 1.3.0 | 仓内 overlay | Saucer 标准库兼容层（MIT） |
+| `nontype_functional` | 1.0.2 | 仓内 overlay | macOS 的 `move_only_function` 兼容实现（BSD-2-Clause） |
+| `range-v3` | 0.12.0 | vcpkg 内置 | macOS 的 `join_with` 兼容实现（BSL-1.0 AND MIT AND (NCSA OR MIT)） |
 | `saucer-embed` | 1.1.1 | 仓内 overlay | 将前端静态产物生成为内嵌 C++ 资源代码（MIT） |
 | `webview2-sdk` | 1.0.4370.26#1 | 仓内 overlay | WebView2 SDK 与静态加载器，保留 Microsoft 再分发声明 |
 | `asio` | 1.38.2 | vcpkg 内置 | 串口异步 I/O 与单调定时器（Boost Software License 1.0） |

@@ -12,8 +12,11 @@ vcpkg_from_github(
 
 configure_file("${CURRENT_PORT_DIR}/saucer-config.cmake.in"
                "${SOURCE_PATH}/template/saucer-config.cmake.in" COPYONLY)
-vcpkg_cmake_configure(SOURCE_PATH "${SOURCE_PATH}"
-    OPTIONS -Dsaucer_backend=WebView2 -Dsaucer_serializer=Glaze)
+set(options -Dsaucer_backend=Default -Dsaucer_serializer=Glaze -Dsaucer_no_compiler_version_check=ON)
+if(VCPKG_TARGET_IS_OSX)
+    list(APPEND options -DCMAKE_OBJCXX_STANDARD=23)
+endif()
+vcpkg_cmake_configure(SOURCE_PATH "${SOURCE_PATH}" OPTIONS ${options})
 vcpkg_cmake_install()
 vcpkg_cmake_config_fixup()
 file(REMOVE_RECURSE "${CURRENT_PACKAGES_DIR}/debug/include")

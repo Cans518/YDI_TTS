@@ -1,50 +1,97 @@
-#include "unix/serial.hpp"
-#include <doctest/doctest.h>
-#include <cstdlib>
-#include <sys/socket.h>
+#include "platform/posix_serial_port.hpp"
 
-namespace ydi {
+#include <doctest/doctest.h>
+
+#include <chrono>
+#include <condition_variable>
+#include <cstdlib>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <unistd.h>
+
+namespace ydi::posix {
 struct SerialTestAccess {
-    static void adopt(Serial& port, int fd) { port.descriptor_ = fd; }
+    static bool adopt(SerialPort& port, int fd) { return port.adopt(fd); }
 };
 }
 
 namespace {
 
+using Event = ydi::ISerialTransport::Event;
+
+class EventLoop {
+public:
+    ydi::UiDispatcher dispatcher()
+    {
+        return [this](auto task) {
+            {
+                std::scoped_lock lock(mutex_);
+                tasks_.push_back(std::move(task));
+            }
+            ready_.notify_one();
+        };
+    }
+
+    std::function<void()> next()
+    {
+        std::unique_lock lock(mutex_);
+        REQUIRE(ready_.wait_for(lock, std::chrono::seconds(2), [&] { return !tasks_.empty(); }));
+        auto task = std::move(tasks_.front());
+        tasks_.pop_front();
+        return task;
+    }
+
+private:
+    std::mutex mutex_;
+    std::condition_variable ready_;
+    std::deque<std::function<void()>> tasks_;
+};
+
 struct SocketPair {
-    ydi::Serial port;
+    EventLoop loop;
+    ydi::posix::SerialPort port{loop.dispatcher()};
     int peer = -1;
 
     SocketPair()
     {
         int sockets[2];
         REQUIRE(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets) == 0);
-        ydi::SerialTestAccess::adopt(port, sockets[0]);
         peer = sockets[1];
         REQUIRE(fcntl(sockets[0], F_SETFL, O_NONBLOCK) == 0);
-        REQUIRE(fcntl(peer, F_SETFL, O_NONBLOCK) == 0);
         const int capacity = 4096;
         REQUIRE(setsockopt(sockets[0], SOL_SOCKET, SO_SNDBUF, &capacity, sizeof capacity) == 0);
+        REQUIRE(ydi::posix::SerialTestAccess::adopt(port, sockets[0]));
     }
-    ~SocketPair() { close(peer); }
+
+    ~SocketPair()
+    {
+        port.close();
+        close(peer);
+    }
 };
+
+ssize_t read_peer(int peer, char* buffer, std::size_t capacity)
+{
+    pollfd fd{peer, POLLIN, 0};
+    REQUIRE(poll(&fd, 1, 2000) == 1);
+    return read(peer, buffer, capacity);
+}
 
 }
 
-TEST_CASE("POSIX reports a watch registration failure and closes the descriptor" * doctest::test_suite("platform"))
+TEST_CASE("POSIX close discards queued UI notifications from a retired descriptor" * doctest::test_suite("platform"))
 {
-    using Event = ydi::ISerialTransport::Event;
-    SocketPair pair;
     std::vector<Event> events;
-    pair.port.set_event_handler([&](Event event) {
-        events.push_back(event);
-        CHECK_FALSE(pair.port.is_open());
-        CHECK(pair.port.error_message() == "watch failed");
-    });
-    pair.port.report_error("watch failed");
-    pair.port.report_error("watch failed again");
-    CHECK(events == std::vector{Event::Error});
-    CHECK(pair.port.fd() == -1);
+    SocketPair pair;
+    pair.port.set_event_handler([&](auto event) { events.push_back(event); });
+    REQUIRE(write(pair.peer, "stale", 5) == 5);
+    auto queued = pair.loop.next();
+    pair.port.close();
+    queued();
+    CHECK(events.empty());
+    CHECK_FALSE(pair.port.is_open());
+    CHECK(pair.port.read_available().empty());
     pair.port.set_event_handler({});
 }
 
@@ -56,24 +103,20 @@ TEST_CASE("POSIX serial preserves binary bytes and write IDs" * doctest::test_su
     REQUIRE(unlockpt(master) == 0);
     auto name = ptsname(master);
     REQUIRE(name != nullptr);
-    ydi::Serial port;
+    EventLoop loop;
+    ydi::posix::SerialPort port(loop.dispatcher());
     REQUIRE(port.open(name, {}));
-    ydi::Serial competing;
+    ydi::posix::SerialPort competing(loop.dispatcher());
     CHECK_FALSE(competing.open(name, {}));
     const auto frame = ydi::status_query_frame();
     REQUIRE(port.write(frame, 17) == 4);
-    pollfd fd{master, POLLIN, 0};
-    REQUIRE(poll(&fd, 1, 1000) == 1);
     char data[4];
-    REQUIRE(read(master, data, sizeof data) == 4);
+    REQUIRE(read_peer(master, data, sizeof data) == 4);
     CHECK(std::string(data, 4) == frame);
-    REQUIRE(write(master, "\x41", 1) == 1);
     bool notified = false;
-    port.set_event_handler([&](auto e) { notified = e == ydi::ISerialTransport::Event::Readable; });
-    for (int i = 0; !notified && i < 100; ++i) {
-        usleep(1000);
-        port.tick();
-    }
+    port.set_event_handler([&](auto event) { notified = event == Event::Readable; });
+    REQUIRE(write(master, "\x41", 1) == 1);
+    loop.next()();
     port.set_event_handler({});
     REQUIRE(notified);
     auto batches = port.read_available();
@@ -94,34 +137,38 @@ TEST_CASE("POSIX serial keeps old receive IDs through partial and queued writes"
     auto& port = pair.port;
     char buffer[8192];
     REQUIRE(port.write("first", 7) == 5);
-    REQUIRE(read(pair.peer, buffer, sizeof buffer) == 5);
+    REQUIRE(read_peer(pair.peer, buffer, sizeof buffer) == 5);
     REQUIRE(write(pair.peer, "before", 6) == 6);
 
     const ydi::Bytes frame(1024 * 1024, 'A');
     REQUIRE(port.write(frame, 8) == static_cast<std::ptrdiff_t>(frame.size()));
     REQUIRE(port.write("second", 9) == 6);
-    CHECK(port.fd() >= 0);
-    CHECK(port.wants_write());
     REQUIRE(write(pair.peer, "during", 6) == 6);
-    port.tick();
+    pair.loop.next()();
     auto batches = port.read_available();
     REQUIRE(batches.size() == 1);
+    if (batches.front().bytes == "before") {
+        pair.loop.next()();
+        const auto during = port.read_available();
+        REQUIRE(during.size() == 1);
+        CHECK(during.front().after_write == 7);
+        batches.front().bytes += during.front().bytes;
+    }
     CHECK(batches[0].after_write == 7);
     CHECK(batches[0].bytes == "beforeduring");
 
-    const auto first_chunk = read(pair.peer, buffer, sizeof buffer);
+    const auto first_chunk = read_peer(pair.peer, buffer, sizeof buffer);
     REQUIRE(first_chunk > 0);
     REQUIRE(static_cast<std::size_t>(first_chunk) < frame.size());
     ydi::Bytes submitted(buffer, static_cast<std::size_t>(first_chunk));
     while (submitted.size() < frame.size() + 6) {
-        port.tick();
-        const auto size = read(pair.peer, buffer, sizeof buffer);
+        const auto size = read_peer(pair.peer, buffer, sizeof buffer);
         REQUIRE(size > 0);
         submitted.append(buffer, static_cast<std::size_t>(size));
     }
     CHECK(submitted == frame + "second");
-    CHECK_FALSE(port.wants_write());
     REQUIRE(write(pair.peer, "reply", 5) == 5);
+    pair.loop.next()();
     batches = port.read_available();
     REQUIRE(batches.size() == 1);
     CHECK(batches[0].after_write == 9);
@@ -130,33 +177,31 @@ TEST_CASE("POSIX serial keeps old receive IDs through partial and queued writes"
 
 TEST_CASE("POSIX serial reports EOF and limits buffered input to 64 KiB" * doctest::test_suite("platform"))
 {
-    using Event = ydi::ISerialTransport::Event;
     std::vector<Event> events;
     SocketPair pair;
     pair.port.set_event_handler([&](Event event) { events.push_back(event); });
     SUBCASE("read returns zero on peer shutdown")
     {
         REQUIRE(shutdown(pair.peer, SHUT_WR) == 0);
-        pair.port.tick();
+        pair.loop.next()();
         CHECK(pair.port.error_message() == "串口已断开");
+        CHECK(events == std::vector{Event::Error});
     }
     SUBCASE("the byte after 64 KiB closes the connection and clears the queue")
     {
         const ydi::Bytes data(4096, 'X');
-        for (int i = 0; i < 16; ++i) {
-            REQUIRE(write(pair.peer, data.data(), data.size()) == static_cast<std::ptrdiff_t>(data.size()));
-            pair.port.tick();
-        }
-        REQUIRE(pair.port.is_open());
-        REQUIRE(events.size() == 16);
-        CHECK(std::ranges::all_of(events, [](Event event) { return event == Event::Readable; }));
+        REQUIRE(write(pair.peer, data.data(), data.size()) == static_cast<std::ptrdiff_t>(data.size()));
+        pair.loop.next()();
+        CHECK(events == std::vector{Event::Readable});
         events.clear();
+        for (int i = 1; i < 16; ++i)
+            REQUIRE(write(pair.peer, data.data(), data.size()) == static_cast<std::ptrdiff_t>(data.size()));
+        REQUIRE(pair.port.is_open());
         REQUIRE(write(pair.peer, "X", 1) == 1);
-        pair.port.tick();
+        pair.loop.next()();
         CHECK(pair.port.error_message().contains("64 KiB"));
+        CHECK(events == std::vector{Event::Error});
     }
-    pair.port.tick();
-    CHECK(events == std::vector{Event::Error});
     CHECK_FALSE(pair.port.is_open());
     CHECK(pair.port.read_available().empty());
     pair.port.set_event_handler({});
@@ -174,8 +219,8 @@ TEST_CASE("POSIX enumeration distinguishes a failed scan and skips invalid UTF-8
         }
     } directory;
     const std::filesystem::path root(directory.path);
-    CHECK_FALSE(ydi::Serial::enumerate(false, root / "missing"));
-    const auto empty = ydi::Serial::enumerate(false, root);
+    CHECK_FALSE(ydi::posix::enumerate_serial_ports(false, root / "missing"));
+    const auto empty = ydi::posix::enumerate_serial_ports(false, root);
     REQUIRE(empty);
     CHECK(empty->empty());
 #ifdef __APPLE__
@@ -188,7 +233,7 @@ TEST_CASE("POSIX enumeration distinguishes a failed scan and skips invalid UTF-8
     // Filesystems used by macOS may reject invalid UTF-8 names at creation.
     REQUIRE(symlink("/dev/null", (root / (name + "\xff")).c_str()) == 0);
 #endif
-    const auto ports = ydi::Serial::enumerate(false, root);
+    const auto ports = ydi::posix::enumerate_serial_ports(false, root);
     REQUIRE(ports);
     CHECK((*ports == std::vector<ydi::PortInfo>{{(root / name).string(), name}}));
 }

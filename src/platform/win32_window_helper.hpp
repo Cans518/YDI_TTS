@@ -1,5 +1,7 @@
 #pragma once
 
+#include "platform/external_url.hpp"
+
 #include <windows.h>
 
 #include <filesystem>
@@ -17,7 +19,7 @@ struct WindowPosition {
 
 [[nodiscard]] WindowPosition clamp_position(WindowPosition requested, const RECT& work_area,
                                             int width, int height) noexcept;
-[[nodiscard]] bool is_external_web_url(std::string_view url);
+using ydi::is_external_web_url;
 [[nodiscard]] bool open_external_url(std::string_view url);
 [[nodiscard]] bool is_system_dark_mode();
 [[nodiscard]] std::filesystem::path default_preferences_path();

@@ -1,25 +1,16 @@
 #include "app/saucer_host.hpp"
 
 #include "app/bridge_state.hpp"
-#include "platform/win32_detail.hpp"
-#include "platform/win32_port_enumerator.hpp"
-#include "platform/win32_scheduler.hpp"
-#include "platform/win32_serial_port.hpp"
-#include "platform/win32_window_helper.hpp"
+#include "platform/asio_scheduler.hpp"
+#include "platform/platform_host.hpp"
 
-#include <objidl.h>
-#include <propidl.h>
-#include <shlwapi.h>
-#include <wrl.h>
 #include <saucer/embedded/all.hpp>
-#include <saucer/modules/stable/webview2.hpp>
 #include <saucer/smartview.hpp>
 
 #include <algorithm>
 #include <chrono>
 #include <condition_variable>
 #include <cstdio>
-#include <cstring>
 #include <mutex>
 #include <stdexcept>
 #include <thread>
@@ -38,7 +29,11 @@ T require(saucer::result<T> result)
 }
 
 constexpr auto CorruptPreferences = "偏好配置文件异常，已自动保留原文件并使用默认设置。";
+#ifdef _WIN32
 constexpr auto UnsavedPreferences = "偏好设置保存失败，请检查数据目录权限或磁盘剩余空间。";
+#else
+constexpr auto UnsavedPreferences = "偏好设置保存失败，请检查目录权限或磁盘剩余空间。";
+#endif
 
 UiPreferences initial_preferences(const std::filesystem::path& path, std::string& error)
 {
@@ -55,7 +50,7 @@ UiPreferences initial_preferences(const std::filesystem::path& path, std::string
 
 bool resolve_dark(Theme theme)
 {
-    return theme == Theme::Dark || (theme == Theme::System && win32::is_system_dark_mode());
+    return theme == Theme::Dark || (theme == Theme::System && platform::is_system_dark_mode());
 }
 
 class PortScanner {
@@ -63,28 +58,42 @@ public:
     using Complete = std::function<void(PortScanRequest, std::vector<PortInfo>)>;
 
     explicit PortScanner(Complete complete)
-        : thread_([this, complete = std::move(complete)](std::stop_token stop) {
+        : thread_([this, complete = std::move(complete)] {
             std::unique_lock lock(mutex_);
-            while (wake_.wait(lock, stop, [this] { return pending_.has_value(); })) {
+            for (;;) {
+                wake_.wait(lock, [this] { return stopping_ || pending_.has_value(); });
+                if (stopping_)
+                    return;
                 auto request = std::move(*std::exchange(pending_, std::nullopt));
                 lock.unlock();
                 try {
-                    auto ports = win32::enumerate_serial_ports(request.bluetooth);
-                    if (!request.bluetooth && !request.connected.empty()
-                        && std::ranges::find(ports, request.connected, &PortInfo::name) == ports.end()) {
-                        auto all_ports = win32::enumerate_serial_ports(true);
-                        const auto active = std::ranges::find(all_ports, request.connected, &PortInfo::name);
-                        if (active != all_ports.end())
-                            ports.push_back(std::move(*active));
+                    auto ports = platform::enumerate_serial_ports(request.bluetooth);
+                    if (ports && !request.bluetooth && !request.connected.empty()
+                        && std::ranges::find(*ports, request.connected, &PortInfo::name) == ports->end()) {
+                        if (auto all_ports = platform::enumerate_serial_ports(true)) {
+                            const auto active = std::ranges::find(*all_ports, request.connected, &PortInfo::name);
+                            if (active != all_ports->end())
+                                ports->push_back(std::move(*active));
+                        }
                     }
-                    if (!stop.stop_requested())
-                        complete(std::move(request), std::move(ports));
+                    if (ports)
+                        complete(std::move(request), std::move(*ports));
                 } catch (const std::exception&) {
                     // Keep the last successful list when a scan or its delivery fails.
                 }
                 lock.lock();
             }
         }) {}
+
+    ~PortScanner()
+    {
+        {
+            const std::lock_guard lock(mutex_);
+            stopping_ = true;
+        }
+        wake_.notify_one();
+        thread_.join();
+    }
 
     void submit(PortScanRequest request)
     {
@@ -95,16 +104,17 @@ public:
 
 private:
     std::mutex mutex_;
-    std::condition_variable_any wake_;
+    std::condition_variable wake_;
     std::optional<PortScanRequest> pending_;
-    std::jthread thread_;
+    bool stopping_ = false;
+    std::thread thread_;
 };
 
 class Host {
 public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
-          preferences_path_(options_.smoke_test ? std::filesystem::path{} : win32::default_preferences_path()),
+          preferences_path_(options_.smoke_test ? std::filesystem::path{} : platform::default_preferences_path()),
           dispatch_([this, life = std::weak_ptr(lifetime_)](IScheduler::Task task) {
               app_.post([this, life, task = std::move(task)] {
                   if (life.expired())
@@ -115,7 +125,7 @@ public:
               });
           }),
           scheduler_(dispatch_),
-          transport_(make_transport()),
+          transport_(platform::make_serial_port(dispatch_)),
           controller_(transport_, scheduler_, initial_preferences(preferences_path_, preferences_error_)),
           window_(require(saucer::window::create(std::addressof(app)))),
           native_(configure_window()),
@@ -149,16 +159,6 @@ public:
         dark_ = resolve_dark(prefs.theme);
         view_.set_background(background());
         view_.set_context_menu(false);
-        const auto browser = view_.native().controller;
-        if (SUCCEEDED(browser->QueryInterface(IID_PPV_ARGS(&webview_controller_)))) {
-            webview_controller_->put_ShouldDetectMonitorScaleChanges(FALSE);
-            webview_controller_->put_BoundsMode(COREWEBVIEW2_BOUNDS_MODE_USE_RAW_PIXELS);
-        }
-        sync_viewport();
-        window_->on<saucer::window::event::resize>([this](int, int) {
-            // Apply physical bounds after Saucer has handled its resize event.
-            dispatch_([this] { sync_viewport(); });
-        });
         view_.on<saucer::webview::event::navigate>([](const saucer::navigation& event) {
             const auto url = event.url();
             if (!event.new_window() && url.scheme() == "saucer" && url.host() == "embedded")
@@ -182,12 +182,15 @@ public:
         refresh_ports();
         schedule_poll();
 
-        view_.embed(saucer::embedded::all());
+        auto embedded = saucer::embedded::all();
+        native_.apply_icon(embedded.at("/icons/cn.ydich.tts.png").content);
+        view_.embed(std::move(embedded));
+        native_.configure_view(view_, dispatch_);
         view_.serve("/index.html");
         watchdog_ = scheduler_.schedule_after(10000, [this] {
             std::fputs("WebView initialization timed out.\n", stderr);
             exit_code_ = 1;
-            window_->close();
+            app_.quit();
         });
         native_.set_device_changed([this] { queue_port_refresh(); });
     }
@@ -201,39 +204,21 @@ public:
     }
 
 private:
-    std::shared_ptr<ISerialTransport> make_transport()
-    {
-        return std::make_shared<win32::SerialPort>(dispatch_);
-    }
-
     saucer::color background() const
     {
         return dark_ ? saucer::color{19, 27, 23, 255} : saucer::color{255, 254, 250, 255};
     }
 
-    HWND configure_window()
+    saucer::window& configure_window()
     {
         window_->set_title(Title);
         window_->set_decorations(saucer::window::decoration::none);
         window_->set_resizable(false);
-        const saucer::size size{win32::WindowHelper::Width, win32::WindowHelper::Height};
+        const saucer::size size{platform::WindowHost::Width, platform::WindowHost::Height};
         window_->set_size(size);
         window_->set_min_size(size);
         window_->set_max_size(size);
-        return window_->native().hwnd;
-    }
-
-    void sync_viewport()
-    {
-        const auto hwnd = window_->native().hwnd;
-        RECT client{};
-        if (IsIconic(hwnd) || !GetClientRect(hwnd, &client))
-            return;
-        if (webview_controller_) {
-            // Chromium's automatic scale can include a system text-scale factor.
-            webview_controller_->put_RasterizationScale(static_cast<double>(GetDpiForWindow(hwnd)) / 96.0);
-        }
-        view_.native().controller->put_Bounds(client);
+        return *window_;
     }
 
     glz::raw_json snapshot() const
@@ -266,8 +251,7 @@ private:
         if (const auto result = preferences_writer_->flush()) {
             const std::string_view error = preferences_message(*result);
             if (!error.empty() && error != preferences_error_)
-                MessageBoxW(window_->native().hwnd, win32::detail::widen(error).c_str(), L"长风 TTS",
-                            MB_OK | MB_ICONWARNING);
+                native_.show_warning(error);
         }
     }
 
@@ -329,46 +313,18 @@ private:
         queue_state_push();
         if (options_.smoke_test) {
             scheduler_.schedule_after(400, [this] {
-                const auto hwnd = window_->native().hwnd;
-                RECT rect{};
-                const auto dpi = static_cast<int>(GetDpiForWindow(hwnd));
-                if (IsWindowVisible(hwnd) && GetClientRect(hwnd, &rect)
-                    && rect.right == MulDiv(win32::WindowHelper::Width, dpi, 96)
-                    && rect.bottom == MulDiv(win32::WindowHelper::Height, dpi, 96)
-                    && window_->decorations() == saucer::window::decoration::none && !window_->resizable()) {
+                if (native_.has_fixed_size() && window_->decorations() == saucer::window::decoration::none
+                    && !window_->resizable()) {
                     exit_code_ = 0;
                     view_.execute("document.getElementById('close-app').click()");
                 } else {
+                    std::fputs("Unexpected WebView window geometry.\n", stderr);
                     window_->close();
                 }
             });
         } else {
             scheduler_.cancel(watchdog_);
         }
-    }
-
-    bool copy_to_clipboard(std::string_view utf8)
-    {
-        const auto text = win32::detail::widen(utf8);
-        if (text.empty())
-            return false;
-        const auto size = (text.size() + 1) * sizeof(wchar_t);
-        auto data = GlobalAlloc(GMEM_MOVEABLE, size);
-        if (!data)
-            return false;
-        const auto buffer = GlobalLock(data);
-        bool copied = false;
-        if (buffer) {
-            std::memcpy(buffer, text.c_str(), size);
-            GlobalUnlock(data);
-            if (OpenClipboard(window_->native().hwnd)) {
-                copied = EmptyClipboard() && SetClipboardData(CF_UNICODETEXT, data);
-                CloseClipboard();
-            }
-        }
-        if (!copied)
-            GlobalFree(data);
-        return copied;
     }
 
     bool set_theme(std::string_view name)
@@ -453,16 +409,16 @@ private:
             frame_subscription_.set_visible(visible, log);
             return visible ? serialize_frames(log) : glz::raw_json{"null"};
         });
-        view_.expose("copy_frame_log", [this] { return copy_to_clipboard(controller_.frame_log().copy_text()); });
+        view_.expose("copy_frame_log", [this] { return native_.copy_to_clipboard(controller_.frame_log().copy_text()); });
         view_.expose("copy_frame_hex", [this](const std::string& hex) {
             // Copy the displayed bytes even if the live log has since rolled over.
-            return hex.find_first_not_of("0123456789ABCDEF ") == std::string::npos && copy_to_clipboard(hex);
+            return hex.find_first_not_of("0123456789ABCDEF ") == std::string::npos && native_.copy_to_clipboard(hex);
         });
         view_.expose("clear_frame_log", [this] { controller_.clear_frame_log(); });
         view_.expose("start_window_drag", [this] { dispatch_([this] { window_->start_drag(); }); });
         view_.expose("minimize_window", [this] { dispatch_([this] { native_.minimize(); }); });
         view_.expose("close_app", [this] { dispatch_([this] { window_->close(); }); });
-        view_.expose("open_external_url", win32::open_external_url);
+        view_.expose("open_external_url", [this](const std::string& url) { return native_.open_external_url(url); });
     }
 
     saucer::application& app_;
@@ -472,15 +428,14 @@ private:
     std::string preferences_error_;
     std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
     UiDispatcher dispatch_;
-    win32::Scheduler scheduler_;
+    AsioScheduler scheduler_;
     const Milliseconds clock_offset_ = std::chrono::duration_cast<std::chrono::milliseconds>(
         std::chrono::system_clock::now().time_since_epoch()).count() - scheduler_.now_ms();
     std::shared_ptr<ISerialTransport> transport_;
     TtsController controller_;
     std::shared_ptr<saucer::window> window_;
-    win32::WindowHelper native_;
+    platform::WindowHost native_;
     saucer::smartview view_;
-    Microsoft::WRL::ComPtr<ICoreWebView2Controller3> webview_controller_;
     IScheduler::Ticket watchdog_ = 0;
     bool ready_ = false;
     bool dark_ = false;
@@ -497,7 +452,7 @@ private:
 int run_host(const HostOptions& options)
 {
     const auto id = options.smoke_test
-        ? "cn.ydich.tts.preview." + std::to_string(GetCurrentProcessId())
+        ? "cn.ydich.tts.preview.p" + platform::process_id()
         : "cn.ydich.tts";
     auto app = require(saucer::application::create({.id = id}));
     int exit_code = options.smoke_test ? 1 : 0;
@@ -506,8 +461,7 @@ int run_host(const HostOptions& options)
         try {
             host = std::make_unique<Host>(*running, options, exit_code);
         } catch (const std::exception& error) {
-            OutputDebugStringA(error.what());
-            std::fputs(error.what(), stderr);
+            std::fprintf(stderr, "%s\n", error.what());
             exit_code = 1;
             running->quit();
         }

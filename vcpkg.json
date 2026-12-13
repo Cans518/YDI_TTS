@@ -13,11 +13,11 @@
   ],
   "features": {
     "app": {
-      "description": "Windows desktop application",
+      "description": "Saucer desktop application",
       "dependencies": [
         "cxxopts",
         "saucer",
-        "webview2-sdk",
+        { "name": "webview2-sdk", "platform": "windows" },
         {
           "name": "saucer-embed",
           "host": true
@@ -25,10 +25,10 @@
       ]
     },
     "platform": {
-      "description": "Windows serial and scheduling adapters",
+      "description": "Native serial and scheduling adapters",
       "dependencies": [
         "asio",
-        "wil"
+        { "name": "wil", "platform": "windows" }
       ]
     },
     "tests": {

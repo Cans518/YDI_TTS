@@ -1,4 +1,4 @@
-#include "platform/win32_scheduler.hpp"
+#include "platform/asio_scheduler.hpp"
 
 #include <asio/io_context.hpp>
 #include <asio/steady_timer.hpp>
@@ -9,12 +9,12 @@
 #include <mutex>
 #include <thread>
 
-namespace ydi::win32 {
+namespace ydi {
 namespace {
 using Clock = std::chrono::steady_clock;
 }
 
-struct Scheduler::State {
+struct AsioScheduler::State {
     struct Entry {
         asio::steady_timer timer;
         Task task;
@@ -30,24 +30,24 @@ struct Scheduler::State {
     std::thread worker;
 };
 
-Scheduler::Scheduler(UiDispatcher dispatch) : state_(std::make_shared<State>())
+AsioScheduler::AsioScheduler(UiDispatcher dispatch) : state_(std::make_shared<State>())
 {
     state_->dispatch = std::move(dispatch);
     state_->worker = std::thread([state = state_.get()] { state->context.run(); });
 }
 
-Scheduler::~Scheduler()
+AsioScheduler::~AsioScheduler()
 {
     state_->context.stop();
     state_->worker.join();
 }
 
-Milliseconds Scheduler::now_ms() const noexcept
+Milliseconds AsioScheduler::now_ms() const noexcept
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
 }
 
-IScheduler::Ticket Scheduler::schedule_after(Milliseconds delay, Task task)
+IScheduler::Ticket AsioScheduler::schedule_after(Milliseconds delay, Task task)
 {
     const auto now = Clock::now();
     const auto limit = std::chrono::duration_cast<std::chrono::milliseconds>(Clock::time_point::max() - now);
@@ -78,7 +78,7 @@ IScheduler::Ticket Scheduler::schedule_after(Milliseconds delay, Task task)
     return id;
 }
 
-void Scheduler::cancel(Ticket ticket) noexcept
+void AsioScheduler::cancel(Ticket ticket) noexcept
 {
     // Destroying the timer cancels the wait; removing the task also gates an already queued UI callback.
     const std::scoped_lock lock(state_->mutex);
