@@ -95,6 +95,7 @@ jobs:
           TAG: ${{ inputs.release_tag }}
         run: |
           test "$TAG" = "v$(jq -r '.["version-semver"]' vcpkg.json)"
+          python3 scripts/package-examples.py packages/YDI_TTS-Examples.zip
           python3 scripts/check-package.py --all
           cd packages
           sha256sum * > SHA256SUMS

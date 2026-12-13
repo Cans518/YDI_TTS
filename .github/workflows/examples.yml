@@ -2,9 +2,9 @@ name: Test examples
 on:
   push:
     branches: [main]
-    paths: ['example/**', '.github/workflows/examples.yml']
+    paths: ['example/**', 'scripts/package-examples.py', 'scripts/check-package.py', '.github/workflows/examples.yml']
   pull_request:
-    paths: ['example/**', '.github/workflows/examples.yml']
+    paths: ['example/**', 'scripts/package-examples.py', 'scripts/check-package.py', '.github/workflows/examples.yml']
   workflow_dispatch:
 
 permissions:
@@ -224,3 +224,9 @@ jobs:
           "$python" -m pip install -r example/python/requirements.txt
           "$python" -m unittest discover -s example/python -v
           "$python" example/python/demo.py --help
+      - name: Verify examples release archive
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/YDI_TTS-Examples.zip"
+          python3 scripts/package-examples.py "$archive"
+          python3 scripts/check-package.py "$archive"

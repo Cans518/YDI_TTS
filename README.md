@@ -76,6 +76,7 @@
 | **Ubuntu 24.04 x86_64** | `YDI_TTS-Linux-x86_64.tar.gz` | 完整解压后运行 `./YDI_TTS`（需系统具备中文字体及串口读写权限） |
 | **macOS 14+（Apple 芯片）** | `YDI_TTS-macOS-arm64.zip` | 解压后打开 `YDI_TTS.app` |
 | **macOS 14+（Intel）** | `YDI_TTS-macOS-x86_64.zip` | 解压后打开 `YDI_TTS.app` |
+| **驱动与示例（C / C++ / Python）** | `YDI_TTS-Examples.zip` | 解压后按 `example/README.md` 引入驱动或运行示例 |
 
 > [!TIP]
 > - 建议解压至**全新目录**，避免与旧版文件混放。
@@ -110,7 +111,7 @@
 - **C++**　把 `ydi_tts_protocol.hpp` 复制到 C++17 工程，包含头文件后调用组帧函数和响应解析器。见 [协议头文件](example/cpp/ydi_tts_protocol.hpp)、[Windows 示例](example/cpp/demo_windows.cpp) 和 [Linux 示例](example/cpp/demo_linux.cpp)。
 - **Python（pyserial）**　复制 `ydi_tts.py`，安装 pyserial 后导入 `YdiTtsClient`。见 [驱动](example/python/ydi_tts.py) 和 [Python 串口示例](example/python/demo.py)。
 
-编译、运行和移植步骤见 [example/README.md](example/README.md)。
+也可直接从 [GitHub Releases](https://github.com/Cans518/YDI_TTS/releases/latest) 下载 `YDI_TTS-Examples.zip` 获取完整驱动与示例，编译、运行和移植步骤见 [example/README.md](example/README.md)。
 
 ## 问题反馈
 
