@@ -60,8 +60,7 @@ public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
           preferences_path_(options_.smoke_test ? std::filesystem::path{} : win32::default_preferences_path()),
-          observed_preferences_(initial_preferences(preferences_path_, preferences_error_)),
-          saved_preferences_(observed_preferences_),
+          preferences_baseline_(initial_preferences(preferences_path_, preferences_error_)),
           dispatch_([this, life = std::weak_ptr(lifetime_)](IScheduler::Task task) {
               app_.post([this, life, task = std::move(task)] {
                   if (life.expired())
@@ -73,7 +72,7 @@ public:
           }),
           scheduler_(dispatch_),
           transport_(make_transport()),
-          controller_(transport_, scheduler_, saved_preferences_, {}, [this](bool include_bluetooth) {
+          controller_(transport_, scheduler_, preferences_baseline_.saved(), {}, [this](bool include_bluetooth) {
               return win32::enumerate_serial_ports(include_bluetooth);
           }),
           window_(require(saucer::window::create(std::addressof(app)))),
@@ -81,7 +80,7 @@ public:
           view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !options_.smoke_test,
               .browser_flags = {"--disable-background-networking"}})))
     {
-        const auto& prefs = saved_preferences_;
+        const auto& prefs = preferences_baseline_.saved();
         if (prefs.window_x && prefs.window_y)
             native_.restore_position({*prefs.window_x, *prefs.window_y});
         native_.set_always_on_top(prefs.always_on_top);
@@ -178,9 +177,9 @@ private:
                                options_.smoke_test, clock_offset_, preferences_error_);
     }
 
-    const char* update_saved_preferences(const UiPreferences& before, const UiPreferences& after)
+    static const char* preferences_message(PreferencesUpdate result)
     {
-        switch (update_preferences(preferences_path_, before, after)) {
+        switch (result) {
         case PreferencesUpdate::Saved: return "";
         case PreferencesUpdate::Corrupted: return CorruptPreferences;
         case PreferencesUpdate::Failed: return UnsavedPreferences;
@@ -190,12 +189,9 @@ private:
 
     void persist(const UiPreferences& values)
     {
-        if (values == observed_preferences_ || options_.smoke_test)
-            return;
-        observed_preferences_ = values;
-        preferences_error_ = update_saved_preferences(saved_preferences_, values);
-        if (preferences_error_.empty())
-            saved_preferences_ = values;
+        if (!options_.smoke_test)
+            if (const auto result = preferences_baseline_.save_if_changed(preferences_path_, values))
+                preferences_error_ = preferences_message(*result);
     }
 
     void persist_position()
@@ -203,13 +199,13 @@ private:
         if (options_.smoke_test)
             return;
         if (const auto pos = native_.position()) {
-            const auto& before = saved_preferences_;
-            auto values = before;
+            auto values = controller_.snapshot().preferences;
             values.window_x = pos->x;
             values.window_y = pos->y;
-            if (values == before)
+            const auto result = preferences_baseline_.save_if_changed(preferences_path_, values);
+            if (!result)
                 return;
-            const std::string_view error = update_saved_preferences(before, values);
+            const std::string_view error = preferences_message(*result);
             if (!error.empty() && error != preferences_error_)
                 MessageBoxW(window_->native().hwnd, win32::detail::widen(error).c_str(), L"长风 TTS",
                             MB_OK | MB_ICONWARNING);
@@ -410,8 +406,7 @@ private:
     int& exit_code_;
     std::filesystem::path preferences_path_;
     std::string preferences_error_;
-    UiPreferences observed_preferences_;
-    UiPreferences saved_preferences_;
+    PreferencesBaseline preferences_baseline_;
     std::shared_ptr<int> lifetime_ = std::make_shared<int>(0);
     UiDispatcher dispatch_;
     win32::Scheduler scheduler_;

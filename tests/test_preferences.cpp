@@ -1,6 +1,8 @@
 #include <doctest/doctest.h>
 
 #include "core/preferences.hpp"
+#include "core/tts_controller.hpp"
+#include "support/fake_scheduler.hpp"
 
 #include <chrono>
 #include <fstream>
@@ -188,6 +190,73 @@ TEST_CASE("updating_window_position_preserves_another_instances_favorite" * doct
     REQUIRE(update_preferences(scratch.file, instance_b, moved) == PreferencesUpdate::Saved);
     moved.quick_phrases = favorite.quick_phrases;
     REQUIRE(load_preferences(scratch.file) == moved);
+}
+
+TEST_CASE("favorite_removal_persists_across_copied_state_callbacks_and_restart" * doctest::test_suite("preferences"))
+{
+    Scratch scratch;
+    REQUIRE(save_preferences(scratch.file, {}));
+    test::FakeScheduler clock;
+    const auto initial = load_preferences(scratch.file);
+    REQUIRE(initial);
+    auto baseline = std::make_shared<PreferencesBaseline>(*initial);
+    {
+        TtsController controller({}, clock, *initial, [baseline, path = scratch.file](UiState state) {
+            if (const auto result = baseline->save_if_changed(path, state.preferences))
+                REQUIRE(*result == PreferencesUpdate::Saved);
+        });
+        REQUIRE(controller.add_quick_phrase("收藏并删除"));
+        REQUIRE(load_preferences(scratch.file) == controller.snapshot().preferences);
+        auto prefs = controller.snapshot().preferences;
+        prefs.quick_phrases.clear();
+        controller.set_preferences(prefs);
+    }
+    const auto reloaded = load_preferences(scratch.file);
+    REQUIRE(reloaded);
+    TtsController restarted({}, clock, *reloaded);
+    CHECK(restarted.snapshot().preferences.quick_phrases.empty());
+}
+
+TEST_CASE("preference_save_retries_preserve_pending_history_and_explicit_clear" * doctest::test_suite("preferences"))
+{
+    Scratch scratch;
+    UiPreferences saved;
+    saved.recent_history = {"甲", "乙", "丙"};
+    REQUIRE(save_preferences(scratch.file, saved));
+    PreferencesBaseline baseline(saved);
+    auto lock = scratch.file;
+    lock += ".lock";
+    REQUIRE(std::filesystem::create_directory(lock));
+    auto pending = saved;
+    pending.record_speech("第一条");
+    CHECK(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Failed);
+    pending.record_speech("丙");
+    pending.record_speech("第二条");
+    CHECK(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Failed);
+    CHECK(baseline.saved() == saved);
+    REQUIRE(std::filesystem::remove(lock));
+    auto concurrent = saved;
+    concurrent.record_speech("另一实例");
+    REQUIRE(save_preferences(scratch.file, concurrent));
+    // An ordinary state callback can try the same preference snapshot again.
+    REQUIRE(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Saved);
+    const auto merged = load_preferences(scratch.file);
+    REQUIRE(merged);
+    CHECK((merged->recent_history == std::vector<std::string>{"第二条", "丙", "第一条", "另一实例", "甲", "乙"}));
+    CHECK_FALSE(baseline.save_if_changed(scratch.file, pending));
+
+    REQUIRE(std::filesystem::remove(lock));
+    REQUIRE(std::filesystem::create_directory(lock));
+    pending.recent_history.clear();
+    CHECK(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Failed);
+    pending.record_speech("清空后播报");
+    REQUIRE(std::filesystem::remove(lock));
+    REQUIRE(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Saved);
+    CHECK(load_preferences(scratch.file) == pending);
+
+    pending.recent_history.clear();
+    REQUIRE(baseline.save_if_changed(scratch.file, pending) == PreferencesUpdate::Saved);
+    CHECK(load_preferences(scratch.file) == pending);
 }
 
 TEST_CASE("file_and_favorite_limits_protect_load_and_save" * doctest::test_suite("preferences"))

@@ -308,6 +308,36 @@ TEST_CASE("frame_log_capacity_and_clear" * doctest::test_suite("transaction"))
     REQUIRE(log.entries().empty());
 }
 
+TEST_CASE("synchronous_callbacks_can_destroy_the_transaction" * doctest::test_suite("transaction"))
+{
+    test::FakeScheduler clock;
+    auto port = std::make_shared<test::MemoryTransport>();
+    REQUIRE(port->open());
+    std::unique_ptr<SerialTransaction> transaction;
+    SerialTransaction::Callbacks callbacks;
+    std::size_t expected_writes = 1;
+    SUBCASE("progress destroys before writing")
+    {
+        callbacks.progress = [&](std::string_view, std::size_t, std::size_t) { transaction.reset(); };
+        expected_writes = 0;
+    }
+    SUBCASE("a synchronous transport callback destroys during write")
+    {
+        port->on_write = [&](ByteView) { transaction.reset(); };
+    }
+    SUBCASE("a synchronous acknowledgement destroys while consuming the reply")
+    {
+        port->on_write = [&](ByteView) { port->feed("\x4f"); };
+        callbacks.module_response = [&](Milliseconds) { transaction.reset(); };
+    }
+    transaction = std::make_unique<SerialTransaction>(port, clock, nullptr, std::move(callbacks));
+    REQUIRE(transaction->start({{"frame", "测试"}}));
+    CHECK_FALSE(transaction);
+    clock.advance(10000);
+    CHECK(port->writes.size() == expected_writes);
+    CHECK_FALSE(port->capture_handler());
+}
+
 TEST_CASE("frame_log_enforces_byte_budget_and_tracks_mutations" * doctest::test_suite("transaction"))
 {
     FrameLog log(128, 5);

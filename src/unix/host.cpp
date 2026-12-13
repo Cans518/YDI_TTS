@@ -86,14 +86,13 @@ void init(int argc, char** argv)
             warning = "偏好配置文件异常，已自动保留原文件并使用默认设置。";
     }
     controller = std::make_unique<TtsController>(serial, scheduler, prefs,
-        [path, prefs](UiState state) mutable {
-            if (!smoke && prefs != state.preferences) {
-                auto status = update_preferences(path, prefs, state.preferences);
-                warning = status == PreferencesUpdate::Saved ? "" : "偏好设置保存失败，请检查目录权限或磁盘剩余空间。";
-                if (warning.empty()) prefs = state.preferences;
+        [path, baseline = std::make_shared<PreferencesBaseline>(prefs)](UiState state) {
+            if (!smoke) {
+                if (const auto status = baseline->save_if_changed(path, state.preferences))
+                    warning = *status == PreferencesUpdate::Saved ? "" : "偏好设置保存失败，请检查目录权限或磁盘剩余空间。";
             }
             push();
-        }, Serial::enumerate);
+        }, [](bool bluetooth) { return Serial::enumerate(bluetooth); });
     controller->refresh_ports();
     if (prefs.always_on_top) action("pin", "1");
     if (smoke) scheduler.schedule_after(30000, [] { std::exit(2); });

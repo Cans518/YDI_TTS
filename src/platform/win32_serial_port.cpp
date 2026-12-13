@@ -193,7 +193,8 @@ struct SerialPort::Connection {
                     const std::scoped_lock lock(owner->connection_->mutex);
                     owner->connection_->readable_pending = false;
                 }
-                owner->post_event(Event::Readable, generation);
+                if (const auto handler = owner->event_handler())
+                    handler(Event::Readable);
             });
         }
         return true;

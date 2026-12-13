@@ -1,5 +1,7 @@
 #include "core/tts_controller.hpp"
 
+#include <utf8.h>
+
 #include <algorithm>
 #include <ranges>
 #include <tuple>
@@ -17,6 +19,11 @@ bool has_port(const std::vector<PortInfo>& ports, std::string_view name)
     return std::ranges::find(ports, name, &PortInfo::name) != ports.end();
 }
 
+}
+
+bool PortInfo::valid() const
+{
+    return !name.empty() && utf8::is_valid(name) && utf8::is_valid(description);
 }
 
 std::string SpeechWait::detail() const
@@ -120,7 +127,7 @@ void TtsController::choose_port()
 
 void TtsController::update_ports(std::vector<PortInfo> ports)
 {
-    std::erase_if(ports, [](const PortInfo& port) { return port.name.empty(); });
+    std::erase_if(ports, [](const PortInfo& port) { return !port.valid(); });
     std::ranges::sort(ports, [](const PortInfo& left, const PortInfo& right) {
         return std::tie(left.name, left.description) < std::tie(right.name, right.description);
     });
@@ -154,8 +161,25 @@ void TtsController::update_ports(std::vector<PortInfo> ports)
 
 void TtsController::refresh_ports()
 {
-    if (enumerate_ports_)
-        update_ports(enumerate_ports_(state_.preferences.show_bluetooth_ports));
+    const auto enumerate = enumerate_ports_;
+    if (!enumerate)
+        return;
+    const std::weak_ptr life = lifetime_;
+    const bool include_bluetooth = state_.preferences.show_bluetooth_ports;
+    auto ports = enumerate(include_bluetooth);
+    if (life.expired() || !ports || include_bluetooth != state_.preferences.show_bluetooth_ports)
+        return;
+    if (!include_bluetooth && state_.connected() && !has_port(*ports, state_.connected_port)) {
+        const auto connected = state_.connected_port;
+        auto all_ports = enumerate(true);
+        if (life.expired() || !all_ports || state_.connected_port != connected
+            || state_.preferences.show_bluetooth_ports)
+            return;
+        const auto active = std::ranges::find(*all_ports, connected, &PortInfo::name);
+        if (active != all_ports->end())
+            ports->push_back(std::move(*active));
+    }
+    update_ports(std::move(*ports));
 }
 
 bool TtsController::select_port(std::string_view name)
@@ -311,8 +335,9 @@ void TtsController::set_preferences(UiPreferences preferences)
     }
     const bool filter_changed = state_.preferences.show_bluetooth_ports != preferences.show_bluetooth_ports;
     state_.preferences = std::move(preferences);
+    const std::weak_ptr life = lifetime_;
     emit_state();
-    if (filter_changed)
+    if (!life.expired() && filter_changed)
         refresh_ports();
 }
 
@@ -366,7 +391,11 @@ bool TtsController::begin(Operation operation, std::vector<Step> steps, std::str
         state_.submitted = submission_->values;
 
     show_notice(NoticeTone::Busy, steps.front().description + "…");
-    if (!transaction_.start(std::move(steps))) {
+    const std::weak_ptr life = lifetime_;
+    const bool started = transaction_.start(std::move(steps));
+    if (life.expired())
+        return started;
+    if (!started) {
         state_.operation = Operation::None;
         state_.submitted.reset();
         submission_.reset();

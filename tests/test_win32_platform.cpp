@@ -2,6 +2,7 @@
 #include "platform/win32_scheduler.hpp"
 #include "platform/win32_serial_port.hpp"
 #include "platform/win32_window_helper.hpp"
+#include "support/fake_scheduler.hpp"
 #include <doctest/doctest.h>
 
 #include <stdexcept>
@@ -220,6 +221,18 @@ TEST_CASE("bluetooth_merge_keeps_physical_ports_and_filters_every_scan" * doctes
     REQUIRE((win32::merge_serial_ports(std::array{physical}, {}) == std::vector{physical.port}));
 }
 
+TEST_CASE("registry_only_com_port_survives_setupapi_arrival" * doctest::test_suite("platform"))
+{
+    using win32::PortCandidate;
+    using win32::PortKind;
+    const PortCandidate legacy{{"COM9", ""}, PortKind::Unknown};
+    const PortCandidate usb{{"COM3", "USB-UART"}, PortKind::Physical};
+    const PortCandidate usb_registry{{"COM3", ""}, PortKind::Unknown};
+    REQUIRE((win32::merge_serial_ports({}, std::array{legacy}) == std::vector{legacy.port}));
+    REQUIRE((win32::merge_serial_ports(std::array{usb}, std::array{legacy, usb_registry})
+             == std::vector{usb.port, legacy.port}));
+}
+
 namespace {
 
 class PipePair {
@@ -297,7 +310,6 @@ TEST_CASE("asio_serial_cancels_idle_read_and_tags_batches_by_completed_write" * 
     REQUIRE(pipe.receive(5) == "frame");
     pipe.send("ack");
     readable();
-    queue.take()(); // Consume the first posted event before allowing another coalesced read.
 
     auto received = port.read_available();
     if (received.size() == 1) {
@@ -335,11 +347,35 @@ TEST_CASE("asio_serial_retires_queued_notifications_on_reopen" * doctest::test_s
     REQUIRE(replacement.receive(3) == "new");
     replacement.send("a");
     queue.take()();
-    queue.take()();
     REQUIRE(events == 1);
     const auto received = port.read_available();
     REQUIRE(received.size() == 1);
     REQUIRE(received.front().after_write == 11);
+}
+
+TEST_CASE("serial_reply_precedes_an_already_queued_timeout" * doctest::test_suite("platform"))
+{
+    Queue queue;
+    PipePair pipe(5);
+    test::FakeScheduler clock;
+    auto port = std::make_shared<win32::SerialPort>([&](IScheduler::Task task) { queue.post(std::move(task)); });
+    REQUIRE(win32::SerialPortTestAccess::adopt(*port, pipe.serial.release(), allow_write));
+    std::optional<bool> finished;
+    int responses = 0;
+    SerialTransaction transaction(port, clock, nullptr, {
+        .module_response = [&](Milliseconds) { ++responses; },
+        .finished = [&](bool success, std::string) { finished = success; }
+    });
+    REQUIRE(transaction.start({{"frame", "测试"}}, 10));
+    REQUIRE(pipe.receive(5) == "frame");
+    pipe.send("\x4f");
+    auto readable = queue.take();
+    queue.post([&] { clock.advance(10 + FrameGapMs); });
+    readable();
+    CHECK(responses == 1);
+    queue.take()();
+    CHECK(finished == true);
+    CHECK_FALSE(transaction.busy());
 }
 
 TEST_CASE("asio_serial_reports_purge_failure_and_receive_limit" * doctest::test_suite("platform"))

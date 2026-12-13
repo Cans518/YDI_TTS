@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace ydi {
@@ -37,6 +38,20 @@ enum class PreferencesUpdate { Saved, Corrupted, Failed };
 [[nodiscard]] bool save_preferences(const std::filesystem::path& path, const UiPreferences& values);
 // Instances merge their local changes into the current document while holding a file lock.
 [[nodiscard]] PreferencesUpdate update_preferences(const std::filesystem::path& path,
-                                                   const UiPreferences& before, const UiPreferences& after);
+                                                   const UiPreferences& before, const UiPreferences& after,
+                                                   bool clear_history = false);
+
+class PreferencesBaseline {
+public:
+    explicit PreferencesBaseline(UiPreferences saved) : saved_(std::move(saved)) {}
+
+    [[nodiscard]] const UiPreferences& saved() const { return saved_; }
+    [[nodiscard]] std::optional<PreferencesUpdate> save_if_changed(const std::filesystem::path& path,
+                                                                  const UiPreferences& values);
+
+private:
+    UiPreferences saved_;
+    bool clear_history_pending_ = false;
+};
 
 }

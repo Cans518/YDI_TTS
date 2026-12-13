@@ -95,7 +95,12 @@ TEST_CASE("COM12 follows the Bluetooth visibility preference")
     REQUIRE(controller.select_port("COM12"));
     REQUIRE(controller.open_port());
     controller.set_show_bluetooth_ports(false);
+    CHECK(controller.snapshot().connected());
+    CHECK(controller.snapshot().connected_port == "COM12");
+    controller.close_port();
+    controller.refresh_ports();
     CHECK_FALSE(controller.snapshot().connected());
+    CHECK_FALSE(std::ranges::contains(controller.snapshot().ports, "COM12", &PortInfo::name));
     CHECK_FALSE(controller.select_port("COM12"));
 }
 

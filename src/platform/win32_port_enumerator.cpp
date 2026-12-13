@@ -186,8 +186,10 @@ PortKind classify_registry_port(std::wstring_view value_name)
     return PortKind::Unknown;
 }
 
-std::vector<PortInfo> merge_serial_ports(std::span<const PortCandidate> devices,
-    std::span<const PortCandidate> registry, bool include_bluetooth)
+namespace {
+
+std::vector<PortInfo> merge_ports(std::span<const PortCandidate> devices,
+    std::span<const PortCandidate> registry, bool include_bluetooth, bool include_all_registry_ports)
 {
     std::map<std::string, PortCandidate> merged;
     const auto merge = [&](const PortCandidate& candidate) {
@@ -203,8 +205,9 @@ std::vector<PortInfo> merge_serial_ports(std::span<const PortCandidate> devices,
     const auto visible = [include_bluetooth](const auto& entry) {
         return include_bluetooth || entry.second.kind != PortKind::Bluetooth;
     };
-    if (std::ranges::none_of(merged, visible)) {
-        for (const auto& entry : registry)
+    const bool use_bluetooth_fallback = include_all_registry_ports || std::ranges::none_of(merged, visible);
+    for (const auto& entry : registry) {
+        if (entry.kind != PortKind::Bluetooth || use_bluetooth_fallback || merged.contains(entry.port.name))
             merge(entry);
     }
     std::vector<PortInfo> result;
@@ -215,15 +218,21 @@ std::vector<PortInfo> merge_serial_ports(std::span<const PortCandidate> devices,
     return result;
 }
 
+}
+
+std::vector<PortInfo> merge_serial_ports(std::span<const PortCandidate> devices,
+    std::span<const PortCandidate> registry, bool include_bluetooth)
+{
+    return merge_ports(devices, registry, include_bluetooth, false);
+}
+
 std::vector<PortInfo> enumerate_serial_ports(bool include_bluetooth)
 {
     std::vector<PortCandidate> devices;
     setup_ports(devices, GUID_DEVINTERFACE_COMPORT, DIGCF_DEVICEINTERFACE);
     setup_ports(devices, GUID_DEVCLASS_PORTS, 0);
-    auto ports = merge_serial_ports(devices, {}, include_bluetooth);
-    if (!ports.empty())
-        return ports;
-    return merge_serial_ports(devices, registry_ports(), include_bluetooth);
+    // Registry-only ports must remain discoverable as other devices arrive.
+    return merge_ports(devices, registry_ports(), include_bluetooth, true);
 }
 
 }

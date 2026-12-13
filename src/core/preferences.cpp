@@ -6,8 +6,10 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cerrno>
 #include <chrono>
 #include <fstream>
+#include <ranges>
 #include <string_view>
 #include <thread>
 
@@ -110,6 +112,21 @@ bool replace_file(const std::filesystem::path& from, const std::filesystem::path
     return !error;
 #endif
 }
+
+#ifndef _WIN32
+bool sync_file(const std::filesystem::path& path, int flags)
+{
+    const int fd = ::open(path.c_str(), flags | O_CLOEXEC);
+    if (fd < 0)
+        return false;
+    int result;
+    do {
+        result = ::fsync(fd);
+    } while (result < 0 && errno == EINTR);
+    const int closed = ::close(fd);
+    return result == 0 && closed == 0;
+}
+#endif
 
 class PreferencesLock {
 public:
@@ -249,7 +266,7 @@ bool save_preferences(const std::filesystem::path& path, const UiPreferences& va
     static std::atomic_uint64_t sequence{0};
     const auto time = std::chrono::steady_clock::now().time_since_epoch().count();
     TemporaryFile temp;
-    while (temp.directory.empty()) {
+    for (int attempt = 0; attempt < 1024 && temp.directory.empty(); ++attempt) {
         auto candidate = path.parent_path() / (".ydi-preferences-" + std::to_string(time)
                                               + "-" + std::to_string(sequence.fetch_add(1)));
         std::error_code error;
@@ -258,6 +275,8 @@ bool save_preferences(const std::filesystem::path& path, const UiPreferences& va
         else if (error && error != std::errc::file_exists)
             return false;
     }
+    if (temp.directory.empty())
+        return false;
     temp.file = temp.directory / "preferences.json";
 
     std::ofstream output(temp.file, std::ios::binary);
@@ -265,11 +284,22 @@ bool save_preferences(const std::filesystem::path& path, const UiPreferences& va
         return false;
     output.write(json->data(), static_cast<std::streamsize>(json->size()));
     output.close();
-    return output && replace_file(temp.file, path);
+    if (!output)
+        return false;
+#ifndef _WIN32
+    if (!sync_file(temp.file, O_RDWR))
+        return false;
+#endif
+    if (!replace_file(temp.file, path))
+        return false;
+#ifndef _WIN32
+    sync_file(path.has_parent_path() ? path.parent_path() : ".", O_RDONLY | O_DIRECTORY);
+#endif
+    return true;
 }
 
 PreferencesUpdate update_preferences(const std::filesystem::path& path, const UiPreferences& before,
-                                     const UiPreferences& after)
+                                     const UiPreferences& after, bool clear_history)
 {
     if (path.filename().empty())
         return PreferencesUpdate::Failed;
@@ -313,15 +343,43 @@ PreferencesUpdate update_preferences(const std::filesystem::path& path, const Ui
                 merged.quick_phrases.push_back(text);
         }
     }
-    if (after.recent_history != before.recent_history) {
-        if (after.recent_history.empty())
-            merged.recent_history.clear();
-        else
-            merged.record_speech(after.recent_history.front());
+    const auto& history = after.recent_history;
+    if (clear_history || (history.empty() && history != before.recent_history)) {
+        merged.recent_history.clear();
+        for (const auto& text : history | std::views::reverse)
+            merged.record_speech(text);
+    } else if (history != before.recent_history) {
+        // A speech moves to the front. The unchanged suffix keeps its previous relative order.
+        auto changed = history.rbegin();
+        auto previous = before.recent_history.rbegin();
+        for (; changed != history.rend(); ++changed) {
+            previous = std::find(previous, before.recent_history.rend(), *changed);
+            if (previous == before.recent_history.rend())
+                break;
+            ++previous;
+        }
+        for (; changed != history.rend(); ++changed)
+            merged.record_speech(*changed);
     }
     if (current == merged || save_preferences(path, merged))
         return PreferencesUpdate::Saved;
     return PreferencesUpdate::Failed;
+}
+
+std::optional<PreferencesUpdate> PreferencesBaseline::save_if_changed(const std::filesystem::path& path,
+                                                                      const UiPreferences& values)
+{
+    if (values.recent_history.empty() && !saved_.recent_history.empty())
+        clear_history_pending_ = true;
+    if (values == saved_ && !clear_history_pending_)
+        return std::nullopt;
+
+    const auto result = update_preferences(path, saved_, values, clear_history_pending_);
+    if (result == PreferencesUpdate::Saved) {
+        saved_ = values;
+        clear_history_pending_ = false;
+    }
+    return result;
 }
 
 }

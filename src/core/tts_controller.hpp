@@ -8,6 +8,7 @@ namespace ydi {
 struct PortInfo {
     std::string name;
     std::string description;
+    [[nodiscard]] bool valid() const;
     bool operator==(const PortInfo&) const = default;
 };
 
@@ -78,7 +79,8 @@ class TtsController {
 public:
     // All methods and transport notifications run on the scheduler's event loop.
     using StateChanged = std::function<void(UiState)>;
-    using PortEnumerator = std::function<std::vector<PortInfo>(bool include_bluetooth)>;
+    // An empty optional indicates that the scan failed.
+    using PortEnumerator = std::function<std::optional<std::vector<PortInfo>>(bool include_bluetooth)>;
     TtsController(std::shared_ptr<ISerialTransport> transport, IScheduler& scheduler,
                   UiPreferences preferences = {}, StateChanged changed = {}, PortEnumerator enumerate_ports = {});
     ~TtsController();

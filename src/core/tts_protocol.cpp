@@ -89,15 +89,18 @@ EncodedText encode_text(std::u16string_view utf16)
         return {{}, TextError::Unsupported};
 #else
     auto input = utf8::utf16to8(utf16);
-    auto converter = iconv_open("GBK", "UTF-8");
+    const auto converter = iconv_open("GBK", "UTF-8");
     if (converter == (iconv_t)-1)
         return {{}, TextError::Unsupported};
+    const struct ConverterGuard {
+        iconv_t handle;
+        ~ConverterGuard() { iconv_close(handle); }
+    } guard{converter};
     Bytes bytes(input.size() * 2, '\0');
     auto src = input.data();
     auto dst = bytes.data();
     auto remaining = input.size(), space = bytes.size();
     auto result = iconv(converter, &src, &remaining, &dst, &space);
-    iconv_close(converter);
     if (result != 0 || remaining)
         return {{}, TextError::Unsupported};
     bytes.resize(bytes.size() - space);

@@ -1,8 +1,9 @@
 #pragma once
 #include "core/tts_controller.hpp"
 #include <algorithm>
-#include <filesystem>
+#include <cerrno>
 #include <cstring>
+#include <filesystem>
 #include <fcntl.h>
 #include <sys/file.h>
 #include <poll.h>
@@ -11,58 +12,118 @@
 
 namespace ydi {
 class Serial final : public ISerialTransport {
+    friend struct SerialTestAccess;
+
+    struct WriteRequest {
+        WriteId id;
+        Bytes bytes;
+        std::size_t offset = 0;
+    };
+
+    static constexpr std::size_t ReceiveLimit = 64 * 1024;
     int fd = -1;
-    WriteId last = 0;
-    Bytes pending;
+    WriteId last_write_id = 0;
+    std::deque<WriteRequest> writes;
     std::deque<ReceiveBatch> received;
+    std::size_t received_bytes = 0;
+    bool failed = false;
     std::string error;
+
+    static bool would_block(int code) { return code == EAGAIN || code == EWOULDBLOCK; }
+
+    bool fail(std::string reason)
+    {
+        error = std::move(reason);
+        received.clear();
+        received_bytes = 0;
+        failed = true;
+        return false;
+    }
 
     bool flush()
     {
-        while (!pending.empty()) {
-            auto n = ::write(fd, pending.data(), pending.size());
-            if (n < 0 && errno == EINTR) continue;
-            if (n < 0 && errno == EAGAIN) break;
-            if (n <= 0) {
-                error = strerror(errno);
+        while (!writes.empty()) {
+            // Drain input against the previous completed frame before every write attempt.
+            if (!collect())
                 return false;
+            auto& request = writes.front();
+            const auto n = ::write(fd, request.bytes.data() + request.offset,
+                                   request.bytes.size() - request.offset);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                if (would_block(errno)) return true;
+                return fail(std::strerror(errno));
             }
-            pending.erase(0, n);
+            if (n == 0)
+                return fail("串口已断开");
+            request.offset += static_cast<std::size_t>(n);
+            if (request.offset == request.bytes.size()) {
+                last_write_id = request.id;
+                writes.pop_front();
+            }
         }
         return true;
     }
 
     bool collect()
     {
+        if (failed)
+            return false;
         char buffer[4096];
-        for (int i = 0; i < 16; ++i) {
-            auto n = ::read(fd, buffer, sizeof buffer);
-            if (n == 0 || (n < 0 && errno == EAGAIN)) break;
-            if (n < 0 && errno == EINTR) continue;
-            if (n < 0) {
-                error = strerror(errno);
-                return false;
+        while (true) {
+            pollfd descriptor{fd, POLLIN, 0};
+            if (::poll(&descriptor, 1, 0) < 0) {
+                if (errno == EINTR) continue;
+                return fail(std::strerror(errno));
             }
-            received.push_back({last, Bytes(buffer, n)});
+            if (!(descriptor.revents & POLLIN)) {
+                if (descriptor.revents & (POLLERR | POLLHUP | POLLNVAL))
+                    return fail("串口已断开");
+                return true;
+            }
+            const auto n = ::read(fd, buffer, sizeof buffer);
+            if (n < 0) {
+                if (errno == EINTR) continue;
+                if (would_block(errno) && !(descriptor.revents & (POLLERR | POLLHUP | POLLNVAL)))
+                    return true;
+                return fail(std::strerror(errno));
+            }
+            if (n == 0)
+                return fail("串口已断开");
+            const auto size = static_cast<std::size_t>(n);
+            if (size > ReceiveLimit - received_bytes)
+                return fail("串口接收缓冲区溢出（64 KiB），请重新连接。");
+            if (received.empty() || received.back().after_write != last_write_id)
+                received.push_back({last_write_id, {}});
+            received.back().bytes.append(buffer, size);
+            received_bytes += size;
         }
-        return true;
     }
 
 public:
-    static std::vector<PortInfo> enumerate(bool bluetooth)
+    static std::optional<std::vector<PortInfo>> enumerate(bool bluetooth,
+                                                        const std::filesystem::path& directory = "/dev")
     {
         std::vector<PortInfo> ports;
         std::error_code ec;
-        for (auto& entry : std::filesystem::directory_iterator("/dev", ec)) {
-            auto name = entry.path().filename().string();
+        const std::filesystem::directory_iterator end;
+        for (std::filesystem::directory_iterator entry(directory, ec); !ec && entry != end; entry.increment(ec)) {
+            const auto name = entry->path().filename().string();
 #ifdef __APPLE__
             if (!name.starts_with("cu.") || (!bluetooth && name.find("Bluetooth") != name.npos)) continue;
 #else
             if (!name.starts_with("ttyUSB") && !name.starts_with("ttyACM") && !name.starts_with("ttyS")
                 && !name.starts_with("ttyAMA") && !(bluetooth && name.starts_with("rfcomm"))) continue;
 #endif
-            if (entry.is_character_file(ec)) ports.push_back({entry.path().string(), name});
+            PortInfo port{entry->path().string(), name};
+            if (!port.valid()) continue;
+            std::error_code status_error;
+            if (entry->is_character_file(status_error))
+                ports.push_back(std::move(port));
+            else if (status_error && status_error != std::errc::no_such_file_or_directory)
+                return std::nullopt;
         }
+        if (ec) return std::nullopt;
         return ports;
     }
 
@@ -77,6 +138,8 @@ public:
             cfmakeraw(&config);
             config.c_cflag = CS8 | CLOCAL | CREAD;
             config.c_iflag = 0;
+            config.c_cc[VMIN] = 1;
+            config.c_cc[VTIME] = 0;
             if (!cfsetspeed(&config, B115200) && !tcsetattr(fd, TCSAFLUSH, &config)) {
                 error.clear();
                 return true;
@@ -89,9 +152,11 @@ public:
     void close() noexcept override
     {
         if (fd >= 0) ::close(std::exchange(fd, -1));
-        last = 0;
-        pending.clear();
+        last_write_id = 0;
+        writes.clear();
         received.clear();
+        received_bytes = 0;
+        failed = false;
     }
     bool is_open() const noexcept override { return fd >= 0; }
     bool can_read() const noexcept override { return is_open(); }
@@ -99,29 +164,24 @@ public:
     std::string error_message() const override { return error; }
     std::ptrdiff_t write(ByteView bytes, WriteId id) override
     {
-        if (!is_open() || !collect()) return -1;
-        pending.append(bytes);
-        last = id;
-        if (!flush()) return -1;
-        return bytes.size();
+        if (!is_open() || failed) return -1;
+        if (!bytes.empty()) {
+            writes.push_back({id, Bytes(bytes)});
+            if (!flush()) return -1;
+        }
+        return static_cast<std::ptrdiff_t>(bytes.size());
     }
     std::deque<ReceiveBatch> read_available() override
     {
-        if (is_open()) collect();
+        if (is_open() && !collect()) return {};
+        received_bytes = 0;
         return std::exchange(received, {});
     }
     void tick()
     {
         if (!is_open()) return;
-        pollfd p{fd, POLLIN, 0};
-        if (::poll(&p, 1, 0) < 0) {
-            if (errno == EINTR) return;
-            error = strerror(errno);
-            notify(Event::Error);
-            return;
-        }
-        if ((p.revents & (POLLERR | POLLHUP | POLLNVAL)) || !flush() || !collect()) {
-            if (error.empty()) error = "串口已断开";
+        if (!flush() || !collect()) {
+            close();
             notify(Event::Error);
         } else if (!received.empty()) notify(Event::Readable);
     }

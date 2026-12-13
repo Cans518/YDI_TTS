@@ -80,14 +80,15 @@ void SerialTransaction::write_next()
 
     const auto generation = generation_;
     const auto step = steps_[index_];
-    if (callbacks_.progress)
-        callbacks_.progress(step.description, index_ + 1, steps_.size());
-    if (generation_ != generation)
+    const std::weak_ptr life = lifetime_;
+    if (const auto progress = callbacks_.progress)
+        progress(step.description, index_ + 1, steps_.size());
+    if (life.expired() || generation_ != generation)
         return;
 
     bind_events();
     on_event(ISerialTransport::Event::Readable);
-    if (generation_ != generation)
+    if (life.expired() || generation_ != generation)
         return;
 
     const auto reply_timeout = step.reply == Reply::Configuration ? ReadConfigurationTimeoutMs : NormalTimeoutMs;
@@ -97,7 +98,7 @@ void SerialTransaction::write_next()
     if (log_)
         log_->record(*last_activity_ms_, FrameDirection::Tx, step.frame);
     const auto written = transport->write(step.frame, ++write_id_);
-    if (generation_ != generation)
+    if (life.expired() || generation_ != generation)
         return;
     if (written != static_cast<std::ptrdiff_t>(step.frame.size())) {
         finish(false, "写入失败：" + transport->error_message());
@@ -114,8 +115,10 @@ void SerialTransaction::write_next()
             finish(false, current.description + "超时，请检查模块供电与接线后重新连接。");
     });
     consume_reply();
-    if (generation_ == generation && phase_ == Phase::Waiting && callbacks_.waiting)
-        callbacks_.waiting(index_ + 1, steps_.size(), timeout);
+    if (life.expired() || generation_ != generation || phase_ != Phase::Waiting)
+        return;
+    if (const auto waiting = callbacks_.waiting)
+        waiting(index_ + 1, steps_.size(), timeout);
 }
 
 void SerialTransaction::on_event(ISerialTransport::Event event)
@@ -126,8 +129,8 @@ void SerialTransaction::on_event(ISerialTransport::Event event)
             ? "串口连接已释放，当前操作已取消。"
             : (event == ISerialTransport::Event::Error && transport
                   ? transport->error_message() : "串口连接已断开，请重新打开。");
-        if (callbacks_.transport_lost)
-            callbacks_.transport_lost(reason);
+        if (const auto transport_lost = callbacks_.transport_lost)
+            transport_lost(reason);
         else
             cancel(reason);
         return;
@@ -135,7 +138,12 @@ void SerialTransaction::on_event(ISerialTransport::Event event)
 
     if (!transport)
         return;
-    for (const auto& batch : transport->read_available()) {
+    const std::weak_ptr life = lifetime_;
+    const auto generation = generation_;
+    const auto batches = transport->read_available();
+    if (life.expired() || generation_ != generation)
+        return;
+    for (const auto& batch : batches) {
         if (log_)
             log_->record(scheduler_.now_ms(), FrameDirection::Rx, batch.bytes);
         if (batch.after_write == write_id_ && (phase_ == Phase::Writing || phase_ == Phase::Waiting))
@@ -192,8 +200,8 @@ void SerialTransaction::accept_reply()
         phase_ = Phase::Ready;
         write_next();
     });
-    if (callbacks_.module_response)
-        callbacks_.module_response(*last_activity_ms_);
+    if (const auto module_response = callbacks_.module_response)
+        module_response(*last_activity_ms_);
 }
 
 void SerialTransaction::cancel(std::string reason)
@@ -213,8 +221,8 @@ void SerialTransaction::finish(bool success, std::string message)
     received_.clear();
     if (!success)
         response_.clear();
-    if (callbacks_.finished)
-        callbacks_.finished(success, std::move(message));
+    if (const auto finished = callbacks_.finished)
+        finished(success, std::move(message));
 }
 
 void SerialTransaction::arm_timer(int delay, IScheduler::Task task)

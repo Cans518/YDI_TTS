@@ -464,3 +464,93 @@ TEST_CASE("bluetooth_preference_reenumerates_ports_immediately" * doctest::test_
     REQUIRE(controller.snapshot().ports.size() == 1);
     REQUIRE((filters == std::vector{false, true, false}));
 }
+
+TEST_CASE("bluetooth_filter_keeps_active_speech_until_the_device_disappears" * doctest::test_suite("controller"))
+{
+    auto port = std::make_shared<test::MemoryTransport>();
+    test::FakeScheduler clock;
+    bool present = true;
+    TtsController controller(port, clock, {}, {}, [&](bool include_bluetooth) {
+        std::vector<PortInfo> result{{"COM2", "USB"}};
+        if (present && include_bluetooth)
+            result.push_back({"COM8", "Bluetooth"});
+        return result;
+    });
+    controller.set_show_bluetooth_ports(true);
+    REQUIRE(controller.select_port("COM8"));
+    REQUIRE(controller.open_port());
+    controller.set_text("播报");
+    REQUIRE(controller.send_speech());
+    controller.set_show_bluetooth_ports(false);
+    controller.refresh_ports();
+    CHECK(controller.snapshot().connected_port == "COM8");
+    CHECK(controller.snapshot().selected_port == "COM8");
+    CHECK(controller.snapshot().operation == Operation::Speech);
+    CHECK(port->close_count == 0);
+    for (int step = 0; step < 3; ++step) {
+        port->feed("\x4f");
+        clock.advance(FrameGapMs);
+    }
+    CHECK(port->writes.size() == 3);
+    CHECK((controller.snapshot().preferences.recent_history == std::vector<std::string>{"播报"}));
+    present = false;
+    controller.refresh_ports();
+    CHECK_FALSE(controller.snapshot().connected());
+    CHECK(controller.snapshot().selected_port == "COM2");
+    CHECK(port->close_count == 1);
+}
+
+TEST_CASE("failed_port_scan_retains_connection_and_invalid_utf8_is_ignored" * doctest::test_suite("controller"))
+{
+    auto port = std::make_shared<test::MemoryTransport>();
+    test::FakeScheduler clock;
+    const std::vector<PortInfo> valid{{"COM2", "UART"}};
+    std::optional<std::vector<PortInfo>> ports = {{{"COM2", "UART"}, {"\xff", "name"}, {"COM9", "\xc0\xaf"}}};
+    TtsController controller(port, clock, {}, {}, [&](bool) { return ports; });
+    controller.refresh_ports();
+    REQUIRE(controller.snapshot().ports == valid);
+    REQUIRE(controller.open_port());
+    ports.reset();
+    controller.refresh_ports();
+    CHECK(controller.snapshot().ports == valid);
+    CHECK(controller.snapshot().connected());
+    ports.emplace();
+    controller.refresh_ports();
+    CHECK(controller.snapshot().ports.empty());
+    CHECK_FALSE(controller.snapshot().connected());
+}
+
+TEST_CASE("synchronous_callbacks_can_destroy_the_controller" * doctest::test_suite("controller"))
+{
+    auto port = std::make_shared<test::MemoryTransport>();
+    test::FakeScheduler clock;
+    int enumerations = 0;
+    auto controller = std::make_unique<TtsController>(port, clock, UiPreferences{}, TtsController::StateChanged{},
+        [&](bool) {
+            ++enumerations;
+            return std::vector<PortInfo>{{"COM2", "UART"}};
+        });
+    controller->refresh_ports();
+    REQUIRE(controller->open_port());
+    SUBCASE("during transaction start")
+    {
+        controller->set_state_changed([&](UiState state) {
+            if (state.busy())
+                controller.reset();
+        });
+        CHECK(controller->test_connection());
+    }
+    SUBCASE("before a filter refresh")
+    {
+        controller->set_state_changed([&](UiState state) {
+            if (state.preferences.show_bluetooth_ports)
+                controller.reset();
+        });
+        controller->set_show_bluetooth_ports(true);
+    }
+    CHECK_FALSE(controller);
+    clock.advance(10000);
+    CHECK(enumerations == 1);
+    CHECK(port->writes.empty());
+    CHECK_FALSE(port->is_open());
+}
