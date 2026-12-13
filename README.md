@@ -109,6 +109,7 @@
 
 ## 相关链接
 
+- [多语言协议与串口示例（C / C++ / Python）](example/README.md)
 - [B 站视频介绍](https://b23.tv/CDQRwvy)
 - [YDI-D42 语音播报器（淘宝）](https://e.tb.cn/h.jRnbds15GKTB5Bl?tk=wADl61XJYpV)
 - [一点创绘官网](https://ydich.cn/)
