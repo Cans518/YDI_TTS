@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# The single Vite bundle runs locally. WebKit restricts module requests on file URLs.
+node -e 'const fs=require("fs"), p="frontend/dist/index.html"; fs.writeFileSync(p,fs.readFileSync(p,"utf8").replaceAll(" crossorigin","").replace("type=\"module\"","defer"))'
 if [[ $(uname) == Linux ]]; then
   sudo apt-get update
   sudo apt-get install -y libwebkit2gtk-4.1-dev ninja-build xvfb g++-14

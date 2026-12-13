@@ -177,7 +177,11 @@ static bool call(const Request& r)
 void message(std::string json)
 {
     Request r{};
-    if (glz::read_json(r, json)) return;
+    if (glz::read_json(r, json)) {
+        if (smoke) std::fprintf(stderr, "Malformed RPC: %s\n", json.c_str());
+        return;
+    }
+    if (smoke) std::fprintf(stderr, "RPC %s\n", r.method.c_str());
     systemDark = r.dark;
     if (r.method == "refresh_ports") controller->refresh_ports();
     std::string result;
