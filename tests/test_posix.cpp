@@ -12,6 +12,8 @@ TEST_CASE("POSIX serial preserves binary bytes and write IDs" * doctest::test_su
     REQUIRE(name != nullptr);
     ydi::Serial port;
     REQUIRE(port.open(name, {}));
+    ydi::Serial competing;
+    CHECK_FALSE(competing.open(name, {}));
     const auto frame = ydi::status_query_frame();
     REQUIRE(port.write(frame, 17) == 4);
     pollfd fd{master, POLLIN, 0};
@@ -33,5 +35,9 @@ TEST_CASE("POSIX serial preserves binary bytes and write IDs" * doctest::test_su
     CHECK(batches.front().after_write == 17);
     CHECK(batches.front().bytes == "A");
     port.close();
+    CHECK(port.write(frame, 18) < 0);
+    CHECK(port.read_available().empty());
+    REQUIRE(competing.open(name, {}));
+    competing.close();
     close(master);
 }

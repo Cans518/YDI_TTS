@@ -1,7 +1,7 @@
 add_executable(YDI_TTS MACOSX_BUNDLE host.cpp ../app/bridge_state.cpp)
 ydi_configure_target(YDI_TTS)
 target_compile_definitions(YDI_TTS PRIVATE YDI_VERSION="${YDI_DISPLAY_VERSION}")
-target_link_libraries(YDI_TTS PRIVATE ydi_mock glaze::glaze)
+target_link_libraries(YDI_TTS PRIVATE ydi_core glaze::glaze)
 set(data .)
 if(APPLE)
     enable_language(OBJCXX)

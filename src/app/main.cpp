@@ -7,8 +7,6 @@
 #include <shellapi.h>
 #include <wil/resource.h>
 
-#include <algorithm>
-#include <array>
 #include <vector>
 #include <stdexcept>
 
@@ -31,18 +29,6 @@ void console_output(std::string_view message)
         WriteFile(output, message.data(), static_cast<DWORD>(message.size()), &written, nullptr);
     }
 }
-
-constexpr std::array<std::string_view, 10> DemoStates{
-    "ready", "connected", "read-config", "speech-wait", "sound-drawer", "frame-drawer",
-    "phrases-popover", "dark-connected", "dark-sound-drawer", "context-menu"
-};
-
-#ifdef YDI_DEFAULT_MOCK
-constexpr auto DefaultMock = "true";
-#else
-constexpr auto DefaultMock = "false";
-#endif
-
 }
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
@@ -71,15 +57,10 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         cli.add_options()
             ("help", "Show help")
             ("version", "Print the application version")
-            ("smoke-test", "Verify the embedded WebView")
-            ("mock", "Use interactive virtual serial ports", cxxopts::value<bool>()->default_value(DefaultMock))
-            ("demo-state", "Show a demo state", cxxopts::value<std::string>(), "state")
-            ("screenshot", "Save a screenshot", cxxopts::value<std::string>(), "path.png");
+            ("smoke-test", "Verify the embedded WebView");
         const auto parsed = cli.parse(count, argv.data());
         if (parsed.count("help")) {
-            console_output(cli.help() + "\r\n"
-                "Demo states: ready, connected, read-config, speech-wait, sound-drawer, "
-                "frame-drawer, phrases-popover, dark-connected, dark-sound-drawer, context-menu\r\n");
+            console_output(cli.help());
             return 0;
         }
         if (parsed.count("version")) {
@@ -89,18 +70,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 
         ydi::app::HostOptions options;
         options.smoke_test = parsed["smoke-test"].as<bool>();
-        options.mock_mode = parsed["mock"].as<bool>();
-        if (parsed.count("demo-state")) {
-            options.demo_state = parsed["demo-state"].as<std::string>();
-            if (!std::ranges::contains(DemoStates, options.demo_state))
-                throw cxxopts::exceptions::parsing("Unknown demo state");
-        }
-        if (parsed.count("screenshot")) {
-            const auto& path = parsed["screenshot"].as<std::string>();
-            if (path.empty())
-                throw cxxopts::exceptions::parsing("Empty screenshot path");
-            options.screenshot = ydi::win32::detail::widen(path);
-        }
         if (!parsed.unmatched().empty())
             throw cxxopts::exceptions::parsing("Unknown argument");
         return ydi::app::run_host(options);

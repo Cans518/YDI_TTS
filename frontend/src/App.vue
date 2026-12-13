@@ -169,12 +169,6 @@ onMounted(async () => {
   await nextTick()
   await loadMedia()
   footer.value.measure()
-  const demo = state.value.app.demo_state
-  if (demo.endsWith('sound-drawer')) openSound(document.getElementById('sound'))
-  if (demo === 'frame-drawer') await openFrames()
-  if (demo === 'phrases-popover') phrases.value = true
-  if (demo === 'context-menu') showMenu(document.getElementById('topbar'), 350, 32)
-  await nextTick()
   if (state.value.app.smoke_test) await runSmoke({ bridge, showMenu, notice })
   if (state.value.app.verify_layout) verifyLayout()
   await rpc.ui_ready()

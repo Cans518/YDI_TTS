@@ -8,7 +8,7 @@
 namespace ydi::app {
 
 struct AppInfo {
-    std::string_view version, title, demo_state;
+    std::string_view version, title;
     bool smoke_test, verify_layout;
 };
 
@@ -118,7 +118,7 @@ std::vector<Voice> voices(const UiState& state)
 
 }
 
-glz::raw_json serialize_state(const UiState& state, bool dark, std::string_view demo_state, bool smoke_test,
+glz::raw_json serialize_state(const UiState& state, bool dark, bool smoke_test,
     bool verify_layout, Milliseconds clock_offset, std::string_view preferences_error)
 {
     std::optional<Wait> speech_wait;
@@ -130,7 +130,7 @@ glz::raw_json serialize_state(const UiState& state, bool dark, std::string_view 
     constexpr std::string_view operations[]{"none", "speech", "test", "volume", "speed", "sound", "read_configuration"};
 
     return encode(State{
-        .app = {Version, Title, demo_state, smoke_test, verify_layout},
+        .app = {Version, Title, smoke_test, verify_layout},
         .resolved_theme = dark ? "dark" : "light",
         .clock_offset_ms = clock_offset,
         .ports = state.ports,

@@ -1,7 +1,6 @@
 #include "window.hpp"
 #include "serial.hpp"
 #include "app/bridge_state.hpp"
-#include "app/mock_transport.hpp"
 #include <glaze/json/read.hpp>
 #include <chrono>
 #include <map>
@@ -52,7 +51,7 @@ static std::string snapshot()
     auto state = controller->snapshot();
     auto theme = state.preferences.theme;
     bool dark = theme == Theme::Dark || (theme == Theme::System && systemDark);
-    return serialize_state(state, dark, "", false, false, offset, warning).str;
+    return serialize_state(state, dark, false, false, offset, warning).str;
 }
 
 static std::string frames() { return serialize_frames(controller->frame_log()).str; }
@@ -65,30 +64,36 @@ static void push()
 
 void init(int argc, char** argv)
 {
-    bool mock = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::string_view(argv[i]) == "--smoke-test") smoke = true;
-        if (std::string_view(argv[i]) == "--mock") mock = true;
+        const std::string_view arg(argv[i]);
+        if (arg == "--smoke-test") smoke = true;
+        else if (arg == "--version") {
+            std::puts(YDI_VERSION);
+            std::exit(0);
+        } else if (!arg.starts_with("-psn_")) {
+            std::fprintf(stderr, "Unknown argument: %s\n", argv[i]);
+            std::exit(2);
+        }
     }
-    mock |= smoke;
-    auto path = std::filesystem::path(getenv("HOME") ? getenv("HOME") : ".") / ".ydi-tts/preferences.json";
+    const auto home = getenv("HOME");
+    auto path = home ? std::filesystem::path(home) / ".ydi-tts/preferences.json" : std::filesystem::path{};
     UiPreferences prefs;
-    std::shared_ptr<ISerialTransport> transport;
-    if (mock) transport = std::make_shared<MockTransport>(scheduler);
-    else {
-        serial = std::make_shared<Serial>();
-        transport = serial;
-        prefs = load_preferences(path).value_or(UiPreferences{});
+    serial = std::make_shared<Serial>();
+    if (!smoke && !path.empty()) {
+        auto loaded = load_preferences(path);
+        if (loaded) prefs = std::move(*loaded);
+        else if (loaded.error() == PreferencesLoadError::Corrupted)
+            warning = "偏好文件损坏或不可读取，已保留原文件。";
     }
-    controller = std::make_unique<TtsController>(transport, scheduler, prefs,
-        [path, mock, prefs](UiState state) mutable {
-            if (!mock && prefs != state.preferences) {
+    controller = std::make_unique<TtsController>(serial, scheduler, prefs,
+        [path, prefs](UiState state) mutable {
+            if (!smoke && prefs != state.preferences) {
                 auto status = update_preferences(path, prefs, state.preferences);
                 warning = status == PreferencesUpdate::Saved ? "" : "偏好设置保存失败";
                 if (warning.empty()) prefs = state.preferences;
             }
             push();
-        }, mock ? MockTransport::enumerate_ports : Serial::enumerate);
+        }, Serial::enumerate);
     controller->refresh_ports();
     if (prefs.always_on_top) action("pin", "1");
     if (smoke) scheduler.schedule_after(30000, [] { std::exit(2); });
@@ -120,14 +125,7 @@ static bool call(const Request& r)
     if (m == "ui_ready") {
         ready = true;
         push();
-        if (smoke) {
-            c.set_text("中文");
-            if (!c.open_port() || !c.send_speech()) std::exit(3);
-            scheduler.schedule_after(3000, [] {
-                auto s = controller->snapshot();
-                std::exit(s.connected() && !s.busy() && !s.preferences.recent_history.empty() ? 0 : 4);
-            });
-        }
+        if (smoke) std::exit(0);
     } else if (m == "ui_failed") {
         std::fprintf(stderr, "%s\n", r.text.c_str());
         std::exit(1);

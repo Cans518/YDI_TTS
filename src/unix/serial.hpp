@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <cstring>
 #include <fcntl.h>
+#include <sys/file.h>
 #include <poll.h>
 #include <termios.h>
 #include <unistd.h>
@@ -72,7 +73,7 @@ public:
         if (settings != SerialSettings{}) return false;
         fd = ::open(std::string(port).c_str(), O_RDWR | O_NOCTTY | O_NONBLOCK | O_CLOEXEC | O_NOFOLLOW);
         termios config{};
-        if (fd >= 0 && tcgetattr(fd, &config) == 0) {
+        if (fd >= 0 && flock(fd, LOCK_EX | LOCK_NB) == 0 && tcgetattr(fd, &config) == 0) {
             cfmakeraw(&config);
             config.c_cflag = CS8 | CLOCAL | CREAD;
             config.c_iflag = 0;
@@ -98,7 +99,7 @@ public:
     std::string error_message() const override { return error; }
     std::ptrdiff_t write(ByteView bytes, WriteId id) override
     {
-        if (!collect()) return -1;
+        if (!is_open() || !collect()) return -1;
         pending.append(bytes);
         last = id;
         if (!flush()) return -1;
@@ -106,14 +107,19 @@ public:
     }
     std::deque<ReceiveBatch> read_available() override
     {
-        collect();
+        if (is_open()) collect();
         return std::exchange(received, {});
     }
     void tick()
     {
         if (!is_open()) return;
         pollfd p{fd, POLLIN, 0};
-        if (::poll(&p, 1, 0) < 0 && errno == EINTR) return;
+        if (::poll(&p, 1, 0) < 0) {
+            if (errno == EINTR) return;
+            error = strerror(errno);
+            notify(Event::Error);
+            return;
+        }
         if ((p.revents & (POLLERR | POLLHUP | POLLNVAL)) || !flush() || !collect()) {
             if (error.empty()) error = "串口已断开";
             notify(Event::Error);

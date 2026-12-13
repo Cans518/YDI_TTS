@@ -16,11 +16,19 @@ cmake --build build/native --parallel 3
 ctest --test-dir build/native --output-on-failure
 cmake --install build/native --prefix "$PWD/build/stage"
 mkdir -p packages
+check_app() {
+  for arg in --mock --demo-state=connected; do
+    status=0
+    "$@" "$arg" || status=$?
+    test "$status" = 2
+  done
+  "$@" --smoke-test
+}
 if [[ $(uname) == Linux ]]; then
-  xvfb-run -a build/stage/YDI_TTS --smoke-test
+  check_app xvfb-run -a build/stage/YDI_TTS
   tar czf packages/YDI_TTS-Linux-x86_64.tar.gz -C build/stage .
 else
   codesign --force --deep --sign - build/stage/YDI_TTS.app
-  build/stage/YDI_TTS.app/Contents/MacOS/YDI_TTS --smoke-test
+  check_app build/stage/YDI_TTS.app/Contents/MacOS/YDI_TTS
   ditto -c -k --keepParent build/stage/YDI_TTS.app "packages/YDI_TTS-macOS-$(uname -m).zip"
 fi

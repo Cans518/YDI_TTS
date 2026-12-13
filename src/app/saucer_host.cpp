@@ -1,7 +1,6 @@
 #include "app/saucer_host.hpp"
 
 #include "app/bridge_state.hpp"
-#include "app/mock_transport.hpp"
 #include "platform/win32_detail.hpp"
 #include "platform/win32_port_enumerator.hpp"
 #include "platform/win32_scheduler.hpp"
@@ -26,56 +25,7 @@ namespace ydi::app {
 namespace {
 
 constexpr auto PortPollMs = 1500;
-constexpr auto DemoPort = "COM7";
 constexpr auto DefaultText = "这是一段测试文本，用于测试语音合成效果。";
-constexpr auto MockTitle = "长风 TTS · 模块调试工具（无硬件测试版）";
-constexpr auto MockNotice = "无硬件测试模式 · 选择虚拟串口即可体验全部功能";
-
-class DemoTransport final : public ISerialTransport {
-public:
-    DemoTransport(IScheduler& scheduler, bool wait) : scheduler_(scheduler), wait_(wait) {}
-
-    bool open(std::string_view port, const SerialSettings&) override { return open_ = port == DemoPort; }
-    void close() noexcept override
-    {
-        scheduler_.cancel(reply_);
-        received_.clear();
-        open_ = false;
-    }
-    bool is_open() const noexcept override { return open_; }
-    bool can_read() const noexcept override { return open_; }
-    bool can_write() const noexcept override { return open_; }
-    std::deque<ReceiveBatch> read_available() override { return std::exchange(received_, {}); }
-    std::string error_message() const override { return "演示端口未连接"; }
-
-    std::ptrdiff_t write(ByteView frame, WriteId id) override
-    {
-        if (!open_)
-            return -1;
-        Bytes reply = "\x4f";
-        if (frame == read_configuration_frame())
-            reply.assign("\x5f\xa8\x03\x11\x08\x09\x39\x01\x01\x02\x00\x00\x00\x00\x00\x00\x00\x01", 18);
-        const bool speech = frame.size() > 5 && frame[3] == '\x01' && frame[5] != '[';
-        const auto delay = wait_ && speech ? 12000 : 15;
-        scheduler_.cancel(reply_);
-        reply_ = scheduler_.schedule_after(delay, [this, id, reply = std::move(reply), handler = event_handler()] {
-            received_.push_back({id, reply});
-            if (handler)
-                handler(Event::Readable);
-        });
-        return static_cast<std::ptrdiff_t>(frame.size());
-    }
-
-    ~DemoTransport() override { close(); }
-
-private:
-    IScheduler& scheduler_;
-    bool wait_;
-    bool open_ = false;
-    IScheduler::Ticket reply_ = 0;
-    std::deque<ReceiveBatch> received_;
-};
-
 template<class T>
 T require(saucer::result<T> result)
 {
@@ -87,7 +37,7 @@ T require(saucer::result<T> result)
 constexpr auto CorruptPreferences = "偏好文件损坏或不可读取，已保留原文件。";
 constexpr auto UnsavedPreferences = "无法保存偏好，请检查收藏容量、应用数据目录权限或磁盘空间。";
 
-UiPreferences initial_preferences(const std::filesystem::path& path, std::string_view demo, std::string& error)
+UiPreferences initial_preferences(const std::filesystem::path& path, std::string& error)
 {
     UiPreferences values;
     if (!path.empty()) {
@@ -97,14 +47,6 @@ UiPreferences initial_preferences(const std::filesystem::path& path, std::string
         else if (loaded.error() == PreferencesLoadError::Corrupted)
             error = CorruptPreferences;
     }
-    if (demo.starts_with("dark-"))
-        values.theme = Theme::Dark;
-    if (demo == "context-menu")
-        values.remember_preferred_port = true;
-    if (demo == "phrases-popover") {
-        values.quick_phrases = {"请注意，设备即将启动。", "系统自检完成，可以开始作业。"};
-        values.record_speech("欢迎使用长风语音模块，当前串口连接正常。");
-    }
     return values;
 }
 
@@ -113,34 +55,12 @@ bool resolve_dark(Theme theme)
     return theme == Theme::Dark || (theme == Theme::System && win32::is_system_dark_mode());
 }
 
-HRESULT save_png(IStream& capture, const std::filesystem::path& path)
-{
-    STATSTG info{};
-    auto result = capture.Stat(&info, STATFLAG_NONAME);
-    if (FAILED(result) || info.cbSize.QuadPart == 0)
-        return FAILED(result) ? result : E_FAIL;
-    result = capture.Seek({}, STREAM_SEEK_SET, nullptr);
-    if (FAILED(result))
-        return result;
-
-    Microsoft::WRL::ComPtr<IStream> output;
-    result = SHCreateStreamOnFileEx(path.c_str(), STGM_WRITE | STGM_CREATE | STGM_SHARE_EXCLUSIVE,
-                                    FILE_ATTRIBUTE_NORMAL, TRUE, nullptr, &output);
-    if (FAILED(result))
-        return result;
-    ULARGE_INTEGER written{};
-    result = capture.CopyTo(output.Get(), info.cbSize, nullptr, &written);
-    if (FAILED(result) || written.QuadPart != info.cbSize.QuadPart)
-        return FAILED(result) ? result : STG_E_WRITEFAULT;
-    return output->Commit(STGC_DEFAULT);
-}
-
 class Host {
 public:
     Host(saucer::application& app, const HostOptions& options, int& exit_code)
         : app_(app), options_(options), exit_code_(exit_code),
-          preferences_path_(uses_virtual_ports() ? std::filesystem::path{} : win32::default_preferences_path()),
-          observed_preferences_(initial_preferences(preferences_path_, options_.demo_state, preferences_error_)),
+          preferences_path_(options_.smoke_test ? std::filesystem::path{} : win32::default_preferences_path()),
+          observed_preferences_(initial_preferences(preferences_path_, preferences_error_)),
           saved_preferences_(observed_preferences_),
           dispatch_([this, life = std::weak_ptr(lifetime_)](IScheduler::Task task) {
               app_.post([this, life, task = std::move(task)] {
@@ -154,15 +74,11 @@ public:
           scheduler_(dispatch_),
           transport_(make_transport()),
           controller_(transport_, scheduler_, saved_preferences_, {}, [this](bool include_bluetooth) {
-              if (demo_mode())
-                  return std::vector<PortInfo>{{DemoPort, "长风 TTS 测试设备"}};
-              if (mock_mode())
-                  return MockTransport::enumerate_ports(include_bluetooth);
               return win32::enumerate_serial_ports(include_bluetooth);
           }),
           window_(require(saucer::window::create(std::addressof(app)))),
           native_(configure_window()),
-          view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !uses_virtual_ports(),
+          view_(require(saucer::smartview::create({.window = window_, .persistent_cookies = !options_.smoke_test,
               .browser_flags = {"--disable-background-networking"}})))
     {
         const auto& prefs = saved_preferences_;
@@ -206,7 +122,7 @@ public:
         view_.embed(saucer::embedded::all());
         view_.serve("/index.html");
         watchdog_ = scheduler_.schedule_after(10000, [this] {
-            std::fputs("WebView initialization or screenshot timed out.\n", stderr);
+            std::fputs("WebView initialization timed out.\n", stderr);
             exit_code_ = 1;
             window_->close();
         });
@@ -220,16 +136,8 @@ public:
     }
 
 private:
-    bool mock_mode() const { return options_.mock_mode && options_.demo_state.empty(); }
-    bool demo_mode() const { return !mock_mode() && (options_.smoke_test || !options_.demo_state.empty()); }
-    bool uses_virtual_ports() const { return mock_mode() || demo_mode(); }
-
     std::shared_ptr<ISerialTransport> make_transport()
     {
-        if (demo_mode())
-            return std::make_shared<DemoTransport>(scheduler_, options_.demo_state == "speech-wait");
-        if (mock_mode())
-            return std::make_shared<MockTransport>(scheduler_);
         return std::make_shared<win32::SerialPort>(dispatch_);
     }
 
@@ -240,7 +148,7 @@ private:
 
     HWND configure_window()
     {
-        window_->set_title(mock_mode() ? MockTitle : Title);
+        window_->set_title(Title);
         window_->set_decorations(saucer::window::decoration::none);
         window_->set_resizable(false);
         const saucer::size size{win32::WindowHelper::Width, win32::WindowHelper::Height};
@@ -266,10 +174,8 @@ private:
     glz::raw_json snapshot() const
     {
         auto state = controller_.snapshot();
-        if (mock_mode() && state.notice == UiState::InitialNotice)
-            state.notice = MockNotice;
-        return serialize_state(state, dark_, options_.demo_state, options_.smoke_test,
-                               options_.smoke_test || !options_.screenshot.empty(), clock_offset_, preferences_error_);
+        return serialize_state(state, dark_, options_.smoke_test,
+                               options_.smoke_test, clock_offset_, preferences_error_);
     }
 
     const char* update_saved_preferences(const UiPreferences& before, const UiPreferences& after)
@@ -284,7 +190,7 @@ private:
 
     void persist(const UiPreferences& values)
     {
-        if (values == observed_preferences_ || uses_virtual_ports())
+        if (values == observed_preferences_ || options_.smoke_test)
             return;
         observed_preferences_ = values;
         preferences_error_ = update_saved_preferences(saved_preferences_, values);
@@ -294,7 +200,7 @@ private:
 
     void persist_position()
     {
-        if (uses_virtual_ports())
+        if (options_.smoke_test)
             return;
         if (const auto pos = native_.position()) {
             const auto& before = saved_preferences_;
@@ -324,7 +230,7 @@ private:
 
     void queue_port_refresh()
     {
-        if (!uses_virtual_ports() && !std::exchange(refresh_queued_, true)) {
+        if (!options_.smoke_test && !std::exchange(refresh_queued_, true)) {
             dispatch_([this] {
                 refresh_queued_ = false;
                 refresh_ports();
@@ -366,11 +272,7 @@ private:
 
         window_->show();
         queue_state_push();
-        if (!options_.screenshot.empty()) {
-            // The waiting demo includes the first one-second tick in the captured frame.
-            scheduler_.schedule_after(options_.demo_state == "speech-wait" ? 1200 : 450,
-                                      [this] { capture_screenshot(); });
-        } else if (options_.smoke_test) {
+        if (options_.smoke_test) {
             scheduler_.schedule_after(400, [this] {
                 const auto hwnd = window_->native().hwnd;
                 RECT rect{};
@@ -388,34 +290,6 @@ private:
         } else {
             scheduler_.cancel(watchdog_);
         }
-    }
-
-    void capture_screenshot()
-    {
-        Microsoft::WRL::ComPtr<IStream> capture;
-        auto result = CreateStreamOnHGlobal(nullptr, TRUE, &capture);
-        if (SUCCEEDED(result)) {
-            const auto callback = Microsoft::WRL::Callback<ICoreWebView2CapturePreviewCompletedHandler>(
-                [this, life = std::weak_ptr(lifetime_), capture](HRESULT status) {
-                    if (!life.expired())
-                        dispatch_([this, capture, status] {
-                            finish_capture(SUCCEEDED(status) ? save_png(*capture.Get(), options_.screenshot) : status);
-                        });
-                    return S_OK;
-                });
-            result = view_.native().webview->CapturePreview(COREWEBVIEW2_CAPTURE_PREVIEW_IMAGE_FORMAT_PNG,
-                                                           capture.Get(), callback.Get());
-        }
-        if (FAILED(result))
-            finish_capture(result);
-    }
-
-    void finish_capture(HRESULT result)
-    {
-        if (FAILED(result))
-            std::fprintf(stderr, "Screenshot failed (HRESULT 0x%08lX).\n", static_cast<unsigned long>(result));
-        exit_code_ = FAILED(result) ? 1 : 0;
-        window_->close();
     }
 
     bool copy_to_clipboard(std::string_view utf8)
@@ -456,26 +330,6 @@ private:
         return true;
     }
 
-    void setup_demo()
-    {
-        const auto& demo = options_.demo_state;
-        if (demo.empty() || demo == "ready" || demo == "context-menu" || demo == "phrases-popover")
-            return;
-        controller_.open_port();
-        if (demo == "read-config")
-            controller_.read_configuration();
-        else if (demo == "speech-wait")
-            controller_.send_speech();
-        else if (demo == "frame-drawer")
-            controller_.test_connection();
-        else if (demo.ends_with("sound-drawer")) {
-            controller_.set_sound_selection({VoiceIds[1], 4});
-            controller_.apply_sound();
-        } else {
-            controller_.set_volume_level(3);
-            controller_.apply_volume();
-        }
-    }
 
     void expose_rpc()
     {
@@ -483,14 +337,12 @@ private:
         view_.expose("ui_failed", [this](const std::string& message) {
             std::fprintf(stderr, "WebView UI: %s\n", message.c_str());
             exit_code_ = 1;
-            if (options_.smoke_test || !options_.screenshot.empty())
+            if (options_.smoke_test)
                 dispatch_([this] { window_->close(); });
             else
                 window_->show();
         });
         view_.expose("get_initial_state", [this] {
-            if (!std::exchange(initial_state_requested_, true))
-                setup_demo();
             return snapshot();
         });
         view_.expose("refresh_ports", [this] { refresh_ports(); return snapshot(); });
@@ -573,7 +425,6 @@ private:
     Microsoft::WRL::ComPtr<ICoreWebView2Controller3> webview_controller_;
     IScheduler::Ticket watchdog_ = 0;
     bool ready_ = false;
-    bool initial_state_requested_ = false;
     bool dark_ = false;
     bool refresh_queued_ = false;
     bool state_push_queued_ = false;
@@ -584,11 +435,11 @@ private:
 
 int run_host(const HostOptions& options)
 {
-    const auto id = options.smoke_test || !options.demo_state.empty() || !options.screenshot.empty()
+    const auto id = options.smoke_test
         ? "cn.ydich.tts.preview." + std::to_string(GetCurrentProcessId())
-        : (options.mock_mode ? "cn.ydich.tts.mock" : "cn.ydich.tts");
+        : "cn.ydich.tts";
     auto app = require(saucer::application::create({.id = id}));
-    int exit_code = options.smoke_test || !options.screenshot.empty() ? 1 : 0;
+    int exit_code = options.smoke_test ? 1 : 0;
     app.run([&](saucer::application* running) -> coco::stray {
         std::unique_ptr<Host> host;
         try {
