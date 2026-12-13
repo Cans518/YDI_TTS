@@ -1,8 +1,47 @@
-# 长风 TTS 调试工具
+<div align="center">
+  <img src="assets/icons/cn.ydich.tts.png" width="112" alt="长风 TTS">
+  <h1>长风 TTS</h1>
+  <p>串口语音合成调试工具 · 输入文字，调好声音，一键播报</p>
+  <a href="https://github.com/Cans518/YDI_TTS/actions/workflows/build.yml?query=branch%3Amain"><img src="https://github.com/Cans518/YDI_TTS/actions/workflows/build.yml/badge.svg?branch=main" alt="三端构建"></a>
+  <img src="https://img.shields.io/badge/C%2B%2B-23-00599C" alt="C++23">
+  <img src="https://img.shields.io/badge/Vue-3-42b883" alt="Vue 3">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-GPL--3.0--only-blue" alt="GPL-3.0-only"></a>
+  <p><a href="#下载">下载应用</a> · <a href="#界面预览">界面预览</a> · <a href="#快速上手">快速上手</a> · <a href="#开发与构建">开发与构建</a> · <a href="https://github.com/Cans518/YDI_TTS/issues">反馈问题</a></p>
+</div>
 
-长风 TTS 是一点创绘语音模块的 Windows 串口调试工具。可以发送 GBK 文本播报、测试连接、设置音量和语速、合并设置音色与音调，以及回读模块配置。
+长风 TTS 用于调试一点创绘的串口语音模块。三端共用 C++23 协议与状态管理代码和 Vue 3 界面。
 
-## 使用
+## 功能亮点
+
+- **中文播报** · 实时统计 GBK 字节数，支持收藏短语、最近记录和快捷发送。
+- **声音调节** · 五档音量、语速和音调，八种内置音色，可回读模块配置。
+- **串口联调** · 检测设备插拔、测试连接、查看和复制收发帧。
+- **无硬件体验** · 模拟正常应答、命令拒绝和超时，支持浅色与暗色主题。
+
+## 界面预览
+
+<p align="center"><img src="docs/images/connected.png" width="700" alt="连接模块后发送文本和设置音量"></p>
+
+| 暗色主题与音色面板 | 读取模块配置 |
+| --- | --- |
+| ![音色音调](docs/images/dark-sound-drawer.png) | ![回读配置](docs/images/read-config.png) |
+
+截图来自 Windows 演示模式，使用模拟设备。
+
+## 下载
+
+从 [main 三端预览版](https://github.com/Cans518/YDI_TTS/releases/tag/v2.0.0-saucer.2) 下载对应压缩包，用同页的 `SHA256SUMS` 核对文件。另有 [master 稳定版](https://github.com/Cans518/YDI_TTS/releases/latest)。
+
+| 平台 | 文件 | 运行方式 |
+| --- | --- | --- |
+| Windows x64 | `YDI_TTS-Windows-x64.zip` | 解压运行 `YDI_TTS.exe`，需要 WebView2 Runtime |
+| Ubuntu 24.04 x86_64 | `YDI_TTS-Linux-x86_64.tar.gz` | 安装 `libwebkit2gtk-4.1-0` 和中文字体，完整解压后运行 `./YDI_TTS`，保留同目录的 `ui/` |
+| macOS 14+ Apple 芯片 | `YDI_TTS-macOS-arm64.zip` | 解压后打开 `YDI_TTS.app` |
+| macOS 14+ Intel | `YDI_TTS-macOS-x86_64.zip` | 同上 |
+
+macOS 包仅作本地签名，未经 Apple 公证，系统可能阻止首次启动。Linux 用户需具备相应串口设备的读写权限，Ubuntu 上通常由 `dialout` 组管理。
+
+## 快速上手
 
 1. 连接模块，选择对应串口并点击「打开串口」。串口采用 115200 / 8N1。
 2. 在单行文本框中输入最多 500 GBK 字节，按回车或点击「发送」。等待模块确认时仍可编辑下一段文本。
@@ -24,7 +63,25 @@
 
 输入法组字期间，回车交由输入法处理。
 
-## 构建与测试
+## 开发与构建
+
+### Linux 和 macOS
+
+串口层直接使用 POSIX 文件描述符、`termios` 和 `poll`。Linux 窗口使用 GTK 3 和 WebKitGTK 4.1，macOS 使用 AppKit 和 WKWebView。两端都用系统 iconv 转换 GBK。
+
+准备 Node.js 24、CMake 3.28+、Ninja、已引导的 vcpkg 和支持 C++23 的编译器。macOS 需安装 Xcode。Ubuntu 24.04 的打包脚本通过 apt 安装构建和虚拟显示依赖。
+
+```bash
+export VCPKG_INSTALLATION_ROOT=/path/to/vcpkg
+npm --prefix frontend ci
+npm --prefix frontend run build
+bash scripts/package-unix.sh
+```
+
+脚本执行 CTest 和模拟播报启动检查，产物位于 `packages/`。使用 `./YDI_TTS --mock` 或 `YDI_TTS.app/Contents/MacOS/YDI_TTS --mock` 进入模拟模式。
+
+### Windows
+
 
 应用采用 C++23 和 Saucer v8.0.5。核心库负责协议、事务与状态，Win32 层负责串口和窗口，Saucer 将宿主 RPC 接到 WebView2 中的 Vue 3 界面。前端用 Vite 构建，使用 Reka UI、Tailwind CSS v4 和 Lucide 图标。Vite 将品牌资源从 `assets/` 原样拷贝到 `frontend/dist/`，再由 `saucer_embed` 编译进 EXE。运行时只需 Microsoft Edge WebView2 Runtime，网页资源全部从内嵌同源地址加载。 [WebView2 运行环境](https://learn.microsoft.com/microsoft-edge/webview2/concepts/distribution)
 
@@ -72,7 +129,7 @@ cmake --install build/portable --prefix dist
 
 测试模式下的主题、收藏短语等偏好仅在本次运行中生效。
 
-## 演示与 PNG 截图
+## Windows 演示与 PNG 截图
 
 演示态使用软件串口代替实体模块，适合检查布局、主题和操作状态。支持 `ready`、`connected`、`read-config`、`speech-wait`、`sound-drawer`、`frame-drawer`、`phrases-popover`、`dark-connected`、`dark-sound-drawer` 和 `context-menu`。
 
@@ -82,7 +139,25 @@ cmake --install build/portable --prefix dist
 
 `--screenshot` 等界面和图片资源就绪后调用 WebView2 的 `CapturePreview` 导出 PNG。输出目录须已存在，成功后退出码为 0。图像像素数随 Windows 显示缩放变化。 [WebView2 CapturePreview](https://learn.microsoft.com/microsoft-edge/webview2/reference/win32/icorewebview2#capturepreview)
 
-## 许可
+## 项目结构
+
+| 路径 | 内容 |
+| --- | --- |
+| [src/core](src/core) | 模块协议、串口事务、偏好与控制器 |
+| [src/app](src/app) | 状态序列化、模拟设备和 Windows 宿主 |
+| [src/platform](src/platform) · [src/unix](src/unix) | Windows 和 POSIX 平台实现 |
+| [frontend](frontend) · [assets](assets) | Vue 界面和品牌资源 |
+| [tests](tests) · [GitHub Actions](.github/workflows/build.yml) | 自动测试与三端打包 |
+
+## 参与贡献
+
+提交 [Issue](https://github.com/Cans518/YDI_TTS/issues) 时请提供系统版本、应用版本、模块和 USB 串口型号及复现步骤。向 main 提交改动前请运行对应平台测试。
+
+## 文档与相关链接
+
+[模块协议实现](src/core/tts_protocol.cpp) · [B 站视频介绍](https://b23.tv/CDQRwvy) · [YDI-D42 语音播报器](https://e.tb.cn/h.jRnbds15GKTB5Bl?tk=wADl61XJYpV) · [一点创绘官网](https://ydich.cn/)
+
+## 许可证
 
 项目采用 GPL-3.0-only。品牌图标与依赖的许可归属见 [第三方声明](resources/licenses/THIRD_PARTY.md)。
 
