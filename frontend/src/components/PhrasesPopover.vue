@@ -10,13 +10,13 @@ const open = defineModel('open')
 const focusText = ref(false)
 const tab = ref('defaults')
 const defaults = [
-  '这是一段测试文本，用于测试语音合成效果。',
-  '您好，长风语音模块已连接，当前播报清晰正常。',
+  '你好，欢迎使用长风 TTS，当前语音播报清晰流畅。',
+  '长风串口语音模块已就绪，可调节音量、语速与音色。',
   '一二三四五六七八九十，今天天气晴朗，微风和煦。',
 ]
 const groups = computed(() => [
   { id: 'defaults', name: '默认试音', texts: defaults },
-  { id: 'favorites', name: '我的收藏', texts: props.preferences.quick_phrases, empty: '暂无收藏短语' },
+  { id: 'favorites', name: '我的收藏', texts: props.preferences.quick_phrases, empty: '暂无收藏，点击上方「收藏当前」即可保存' },
   { id: 'history', name: '最近历史', texts: props.preferences.recent_history, empty: '暂无播报历史' },
 ])
 const canFavorite = computed(() => props.valid && !props.preferences.quick_phrases.includes(props.text)
@@ -43,13 +43,13 @@ function restore(event) {
 
 <template>
   <PopoverRoot v-model:open="open">
-    <Hint text="常用短语与历史">
-      <PopoverTrigger id="phrases" class="icon-button composer-button ml-auto" aria-label="常用短语与历史">
+    <Hint text="试音短语与播报历史">
+      <PopoverTrigger id="phrases" class="icon-button composer-button ml-auto" aria-label="试音短语与播报历史">
         <ListChecks :size="15" />
       </PopoverTrigger>
     </Hint>
     <PopoverPortal>
-      <PopoverContent class="overlay-surface phrase-panel" aria-label="常用短语与历史" align="end" side="top"
+      <PopoverContent class="overlay-surface phrase-panel" aria-label="试音短语与播报历史" align="end" side="top"
         :side-offset="6" :collision-padding="8" prioritize-position @close-auto-focus="restore">
         <TabsRoot v-model="tab" class="phrase-tabs">
           <TabsList class="phrase-segments" aria-label="短语分类" loop>

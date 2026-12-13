@@ -66,7 +66,7 @@ void SerialTransaction::write_next()
     }
     const auto transport = transport_.lock();
     if (!transport || !transport->is_open()) {
-        finish(false, "串口已断开，请重新连接。");
+        finish(false, "串口连接已断开，请重新打开。");
         return;
     }
 
@@ -109,7 +109,7 @@ void SerialTransaction::write_next()
     arm_timer(static_cast<int>(std::max<Milliseconds>(0, timeout - elapsed)), [this] {
         const auto& current = steps_[index_];
         if (current.reply == Reply::SpeechAcknowledgement)
-            finish(false, "等待播报确认超时，模块可能仍在合成，请勿重复发送。");
+            finish(false, "等待播报确认超时：模块可能仍在合成，请稍候勿重复发送。");
         else
             finish(false, current.description + "超时，请检查模块供电与接线后重新连接。");
     });
@@ -123,9 +123,9 @@ void SerialTransaction::on_event(ISerialTransport::Event event)
     const auto transport = transport_.lock();
     if (event != ISerialTransport::Event::Readable) {
         const auto reason = event == ISerialTransport::Event::Destroyed
-            ? "连接设备已释放，操作已取消。"
+            ? "串口连接已释放，当前操作已取消。"
             : (event == ISerialTransport::Event::Error && transport
-                  ? transport->error_message() : "串口已断开，请重新连接。");
+                  ? transport->error_message() : "串口连接已断开，请重新打开。");
         if (callbacks_.transport_lost)
             callbacks_.transport_lost(reason);
         else
@@ -158,7 +158,7 @@ void SerialTransaction::consume_reply()
             if (code == '\x5f' && step.reply == Reply::Configuration) {
                 const auto packet = ByteView(received_).substr(offset, packet_size);
                 if (!parse_configuration(packet)) {
-                    finish(false, "读取配置失败：模块返回的参数超出有效范围。");
+                    finish(false, "读取配置失败：模块返回参数超出有效范围。");
                     return;
                 }
                 response_ = packet;

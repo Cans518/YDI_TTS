@@ -37,7 +37,7 @@ async function copy(hex) {
   const all = hex === undefined
   const ok = await (all ? props.call('copy_frame_log') : props.call('copy_frame_hex', hex)).catch(() => false)
   if (request !== copyRequest) return
-  showFeedback(ok ? (all ? '已复制全部收发帧' : '已复制此帧') : '复制失败，请重试', all && ok)
+  showFeedback(ok ? (all ? '已复制全部帧记录' : '已复制该帧十六进制') : '复制失败，请重试', all && ok)
 }
 
 function showFeedback(message, all = false) {
@@ -53,7 +53,7 @@ function showFeedback(message, all = false) {
 async function clearFrames() {
   const request = ++copyRequest
   await props.call('clear_frame_log')
-  if (request === copyRequest) showFeedback('已清空收发帧')
+  if (request === copyRequest) showFeedback('已清空帧记录')
 }
 </script>
 
@@ -67,7 +67,7 @@ async function clearFrames() {
           <span class="drawer-badge frame-count ml-auto">{{ frames.entries.length }} 帧</span>
           <DialogClose class="glass icon-button close-button" aria-label="关闭帧预览"><X :size="14" /></DialogClose>
         </div>
-        <DialogDescription class="sr-only">查看收发记录并复制十六进制帧。</DialogDescription>
+        <DialogDescription class="sr-only">查看实时串口收发帧，点击任意行即可复制十六进制数据。</DialogDescription>
         <div class="frame-body">
           <ol v-if="frames.entries.length" ref="list" class="frame-list fine-scroll" aria-label="收发帧">
             <li v-for="(frame, index) in frames.entries" :key="index">
@@ -82,8 +82,8 @@ async function clearFrames() {
           </ol>
           <div v-else class="frame-empty">
             <span class="empty-icon"><Terminal :size="19" /></span>
-            <strong>暂无收发帧</strong>
-            <p>连接模块并执行硬件操作后，记录会显示在这里。</p>
+            <strong>暂无收发记录</strong>
+            <p>打开串口并执行播报或测试后，收发帧将实时显示在此。</p>
           </div>
         </div>
         <div class="drawer-actions flex justify-end gap-2">

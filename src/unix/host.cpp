@@ -83,13 +83,13 @@ void init(int argc, char** argv)
         auto loaded = load_preferences(path);
         if (loaded) prefs = std::move(*loaded);
         else if (loaded.error() == PreferencesLoadError::Corrupted)
-            warning = "偏好文件损坏或不可读取，已保留原文件。";
+            warning = "偏好配置文件异常，已自动保留原文件并使用默认设置。";
     }
     controller = std::make_unique<TtsController>(serial, scheduler, prefs,
         [path, prefs](UiState state) mutable {
             if (!smoke && prefs != state.preferences) {
                 auto status = update_preferences(path, prefs, state.preferences);
-                warning = status == PreferencesUpdate::Saved ? "" : "偏好设置保存失败";
+                warning = status == PreferencesUpdate::Saved ? "" : "偏好设置保存失败，请检查目录权限或磁盘剩余空间。";
                 if (warning.empty()) prefs = state.preferences;
             }
             push();

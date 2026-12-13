@@ -43,7 +43,7 @@ export function useBridge() {
     const result = command.then(task)
     command = result.catch(error => {
       console.error(error)
-      notice.value = { message: '操作未完成，请重试。', tone: 'error' }
+      notice.value = { message: '操作未能完成，请稍后重试。', tone: 'error' }
     })
     return result
   }

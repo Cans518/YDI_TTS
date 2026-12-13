@@ -21,7 +21,7 @@ const sendLabel = computed(() => props.sending && props.state.send_label === '�
   <div class="composer min-w-0">
     <div class="text-well min-w-0" :class="{ invalid }">
       <input id="text" ref="input" type="text" :value="text" aria-label="播报文本" :aria-invalid="invalid"
-        placeholder="请输入要播报的文字…" @input="emit('edit', $event.target.value)"
+        placeholder="输入要播报的内容，按 Enter 快捷发送…" @input="emit('edit', $event.target.value)"
         @compositionstart="emit('compose', true)" @compositionend="emit('compose', false, $event.target.value)"
         @contextmenu.stop.prevent="open = true" />
       <div class="composer-status flex items-center gap-1.5">
@@ -34,7 +34,7 @@ const sendLabel = computed(() => props.sending && props.state.send_label === '�
         <PhrasesPopover v-model:open="open" :preferences="state.preferences" :text="text"
           :valid="validation?.text_error === 'none'" @fill="emit('fill', $event)"
           @command="(...args) => emit('command', ...args)" @favorite="emit('favorite')" />
-        <Hint text="清空文本">
+        <Hint text="清空当前文本">
           <button class="icon-button composer-button" aria-label="清空文本" :disabled="!text"
             @click="emit('fill', '')"><X :size="15" /></button>
         </Hint>

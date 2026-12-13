@@ -36,9 +36,9 @@ Bytes tag(char parameter, int value)
 std::string_view EncodedText::message() const
 {
     switch (error) {
-    case TextError::Empty: return "请输入要朗读的内容。";
-    case TextError::Unsupported: return "内容包含模块不支持的字符，请移除表情或特殊字符。";
-    case TextError::TooLong: return "内容超过 500 字节，请缩短后发送。";
+    case TextError::Empty: return "请输入要播报的文本内容。";
+    case TextError::Unsupported: return "包含模块不支持的字符，请移除表情或生僻符号。";
+    case TextError::TooLong: return "文本超出 500 字节（GBK）上限，请精简后发送。";
     case TextError::None: return {};
     }
     return {};

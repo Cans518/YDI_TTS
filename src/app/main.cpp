@@ -53,11 +53,11 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             argv.push_back(arg.c_str());
         argv.push_back(nullptr);
 
-        cxxopts::Options cli("YDI_TTS");
+        cxxopts::Options cli("YDI_TTS", "长风 TTS — 跨平台串口语音合成调试工具");
         cli.add_options()
-            ("help", "Show help")
-            ("version", "Print the application version")
-            ("smoke-test", "Verify the embedded WebView");
+            ("help", "显示命令行帮助信息")
+            ("version", "输出应用版本号")
+            ("smoke-test", "运行内置 WebView 界面与布局自检");
         const auto parsed = cli.parse(count, argv.data());
         if (parsed.count("help")) {
             console_output(cli.help());

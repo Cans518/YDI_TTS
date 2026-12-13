@@ -66,7 +66,7 @@ function moveVoice(event) {
             <span class="drawer-badge pitch-badge ml-auto">音调 {{ draft.pitch_level + 1 }} / 5</span>
             <DialogClose class="glass icon-button close-button" aria-label="关闭音色与音调"><X :size="14" /></DialogClose>
           </div>
-          <DialogDescription class="drawer-description">选择音色和音调，点击设置后一起生效。</DialogDescription>
+          <DialogDescription class="drawer-description">选择内置音色并微调音调，点击「设置」立即生效。</DialogDescription>
         </div>
         <div class="sound-body">
           <RadioGroupRoot id="voices" ref="voices" class="voice-grid grid grid-cols-4" aria-label="音色" loop

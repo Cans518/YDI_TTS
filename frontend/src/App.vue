@@ -86,7 +86,7 @@ function favorite() {
   const value = text.value
   focusText()
   bridge.run(async () => {
-    if (await rpc.add_quick_phrase(value)) notice.value = { message: '已收藏当前文本。', tone: 'success' }
+    if (await rpc.add_quick_phrase(value)) notice.value = { message: '已添加到「我的收藏」。', tone: 'success' }
   })
 }
 

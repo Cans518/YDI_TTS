@@ -9,7 +9,7 @@ namespace {
 
 SerialTransaction::Step status_query()
 {
-    return {status_query_frame(), "检查模块响应"};
+    return {status_query_frame(), "检测模块响应"};
 }
 
 bool has_port(const std::vector<PortInfo>& ports, std::string_view name)
@@ -40,8 +40,8 @@ std::string UiState::byte_count_label() const
 std::string_view UiState::connection_detail() const
 {
     if (!connected())
-        return "串口未打开";
-    return last_module_response_ms ? "最近模块响应时间" : "端口已打开（尚未验证响应）";
+        return "串口未连接";
+    return last_module_response_ms ? "最近模块响应时间" : "串口已打开（尚未收到模块响应）";
 }
 
 TtsController::TtsController(std::shared_ptr<ISerialTransport> transport, IScheduler& scheduler,
@@ -141,11 +141,11 @@ void TtsController::update_ports(std::vector<PortInfo> ports)
         state_.hotplug_notice.clear();
     if (state_.connected() && !has_port(state_.ports, state_.connected_port)) {
         disconnect();
-        show_notice(NoticeTone::Error, "设备已拔出，请重新连接。");
+        show_notice(NoticeTone::Error, "串口设备已拔出，请重新连接。");
     }
     choose_port();
     if (reappeared && !state_.connected()) {
-        state_.hotplug_notice = "设备已出现，可打开";
+        state_.hotplug_notice = "检测到串口设备，可点击打开";
         if (state_.tone != NoticeTone::Error && !state_.busy())
             show_notice(NoticeTone::Info, state_.hotplug_notice);
     }
@@ -178,7 +178,7 @@ bool TtsController::open_port()
         return false;
     const auto name = state_.selected_port;
     if (name.empty()) {
-        show_notice(NoticeTone::Error, "未发现串口设备，请检查 USB 连接与驱动。");
+        show_notice(NoticeTone::Error, "未检测到可用串口，请检查 USB 连接与驱动。");
         emit_state();
         return false;
     }
@@ -201,7 +201,7 @@ bool TtsController::open_port()
     if (state_.preferences.remember_preferred_port)
         state_.preferences.preferred_port = name;
     ++state_.focus_text_request;
-    show_notice(NoticeTone::Success, "已连接 " + name + "。可发送播报，或先测试连接。");
+    show_notice(NoticeTone::Success, "已连接 " + name + "，可直接播报或测试连接。");
     emit_state();
     return true;
 }
@@ -230,7 +230,7 @@ void TtsController::disconnect()
 void TtsController::close_port()
 {
     disconnect();
-    show_notice(NoticeTone::Info, "连接已断开，可重新选择串口设备。");
+    show_notice(NoticeTone::Info, "串口已关闭，可重新选择设备。");
     emit_state();
 }
 
@@ -259,7 +259,7 @@ void TtsController::show_text_validation()
     if (!encoded_.valid())
         show_notice(NoticeTone::Error, std::string(encoded_.message()), true);
     else if (state_.validation_notice)
-        show_notice(NoticeTone::Info, state_.connected() ? "已就绪，可发送播报。" : UiState::InitialNotice);
+        show_notice(NoticeTone::Info, state_.connected() ? "文本已就绪，按回车或点击发送播报。" : UiState::InitialNotice);
 }
 
 void TtsController::set_volume_level(int level)
@@ -349,7 +349,7 @@ bool TtsController::operation_available()
         return false;
     if (state_.connected() && transport_ && transport_->is_open())
         return true;
-    show_notice(NoticeTone::Error, "请先连接串口设备。");
+    show_notice(NoticeTone::Error, "请先打开串口以连接模块。");
     emit_state();
     return false;
 }
@@ -370,7 +370,7 @@ bool TtsController::begin(Operation operation, std::vector<Step> steps, std::str
         state_.operation = Operation::None;
         state_.submitted.reset();
         submission_.reset();
-        show_notice(NoticeTone::Error, "无法启动操作，请重新连接设备。");
+        show_notice(NoticeTone::Error, "操作启动失败，请重新连接串口。");
         emit_state();
         return false;
     }
@@ -403,7 +403,7 @@ bool TtsController::send_speech()
     auto steps = initialization_steps();
     const auto timeout = speech_timeout_ms(static_cast<std::ptrdiff_t>(encoded_.bytes.size()), state_.confirmed.speed);
     steps.push_back({text_frame(encoded_.bytes), "发送播报文本", SerialTransaction::Reply::SpeechAcknowledgement, timeout});
-    return begin(Operation::Speech, std::move(steps), "模块已接收播报文本。", Submission{.speech = state_.text});
+    return begin(Operation::Speech, std::move(steps), "播报指令已送达，模块开始合成。", Submission{.speech = state_.text});
 }
 
 bool TtsController::test_connection()
@@ -412,7 +412,7 @@ bool TtsController::test_connection()
         return false;
     auto steps = initialization_steps();
     steps.insert(steps.begin(), status_query());
-    return begin(Operation::Test, std::move(steps), "连接测试通过，模块已就绪。");
+    return begin(Operation::Test, std::move(steps), "连接正常，语音模块已就绪。");
 }
 
 bool TtsController::apply_volume() { return apply_level(Operation::Volume, state_.volume.pending); }
@@ -446,8 +446,8 @@ bool TtsController::apply_sound()
     submission.values.voice_id = voice_id;
     submission.values.pitch = PitchValues[static_cast<std::size_t>(pitch_level)];
     return begin(Operation::Sound, {status_query(),
-                    {text_frame(pitch_command(pitch_level) + voice_id_command(voice_id)), "设置音色和音调"}},
-                 "已设置" + voice_id_label(voice_id) + "，音调第 " + std::to_string(pitch_level + 1) + " 档。",
+                    {text_frame(pitch_command(pitch_level) + voice_id_command(voice_id)), "应用音色与音调"}},
+                 "已切换为 " + voice_id_label(voice_id) + " · 音调第 " + std::to_string(pitch_level + 1) + " 档。",
                  std::move(submission));
 }
 
@@ -475,7 +475,7 @@ void TtsController::finish(bool success, std::string message)
             sync_sound_selection();
         } else {
             success = false;
-            message = "读取配置失败：返回数据不完整。";
+            message = "读取配置失败：模块返回的数据不完整。";
         }
     }
 

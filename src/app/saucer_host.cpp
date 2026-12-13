@@ -25,7 +25,7 @@ namespace ydi::app {
 namespace {
 
 constexpr auto PortPollMs = 1500;
-constexpr auto DefaultText = "这是一段测试文本，用于测试语音合成效果。";
+constexpr auto DefaultText = "你好，欢迎使用长风 TTS，当前语音播报清晰流畅。";
 template<class T>
 T require(saucer::result<T> result)
 {
@@ -34,8 +34,8 @@ T require(saucer::result<T> result)
     return std::move(*result);
 }
 
-constexpr auto CorruptPreferences = "偏好文件损坏或不可读取，已保留原文件。";
-constexpr auto UnsavedPreferences = "无法保存偏好，请检查收藏容量、应用数据目录权限或磁盘空间。";
+constexpr auto CorruptPreferences = "偏好配置文件异常，已自动保留原文件并使用默认设置。";
+constexpr auto UnsavedPreferences = "偏好设置保存失败，请检查数据目录权限或磁盘剩余空间。";
 
 UiPreferences initial_preferences(const std::filesystem::path& path, std::string& error)
 {

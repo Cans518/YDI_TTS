@@ -72,7 +72,7 @@ TEST_CASE("open_writes_zero_and_connection_test_writes_three" * doctest::test_su
     REQUIRE((c.snapshot().connected() && c.snapshot().can_send() && !c.snapshot().can_open()));
     REQUIRE(!c.select_port("COM11"));
     REQUIRE(c.snapshot().focus_text_request == 1);
-    REQUIRE(c.snapshot().connection_detail().contains("端口已打开"));
+    REQUIRE(c.snapshot().connection_detail().contains("串口已打开"));
     REQUIRE(!c.snapshot().last_module_response_ms);
     REQUIRE(c.test_connection());
     REQUIRE((!c.snapshot().can_operate() && !c.send_speech()));
@@ -376,7 +376,7 @@ TEST_CASE("open_failure_unplug_refresh_and_reappearance" * doctest::test_suite("
     REQUIRE(!c.snapshot().can_open());
     c.update_ports({{"COM3", "USB"}, {"COM11", "UART"}});
     REQUIRE(c.snapshot().selected_port == "COM3");
-    REQUIRE(c.snapshot().hotplug_notice == "设备已出现，可打开");
+    REQUIRE(c.snapshot().hotplug_notice == "检测到串口设备，可点击打开");
     REQUIRE((c.snapshot().notice.contains("设备已拔出") && !w.port->is_open() && w.port->writes.size() == 6));
 }
 

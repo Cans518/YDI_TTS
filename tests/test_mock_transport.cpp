@@ -118,7 +118,7 @@ TEST_CASE("speech waits across ticks, accepts edits, and cancels stale replies o
     REQUIRE(controller.snapshot().speech_wait.has_value());
     CHECK(controller.snapshot().speech_wait->elapsed_ms == 2000);
     clock.advance(600);
-    CHECK(controller.snapshot().notice == "模块已接收播报文本。");
+    CHECK(controller.snapshot().notice == "播报指令已送达，模块开始合成。");
     CHECK(controller.snapshot().text == "next text");
     REQUIRE(controller.snapshot().preferences.recent_history == std::vector<std::string>{speech});
 

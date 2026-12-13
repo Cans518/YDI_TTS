@@ -39,7 +39,7 @@ struct SpeechWait {
 };
 
 struct UiState {
-    static constexpr auto InitialNotice = "打开串口即可播报 · 回车发送";
+    static constexpr auto InitialNotice = "打开串口即可播报 · 回车快捷发送";
 
     std::vector<PortInfo> ports;
     std::string selected_port;
