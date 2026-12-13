@@ -126,6 +126,28 @@ TEST_CASE("scheduler_retires_callbacks_after_destruction" * doctest::test_suite(
     REQUIRE(!ran);
 }
 
+TEST_CASE("window_destroy_retires_device_callback_while_helper_is_alive" * doctest::test_suite("platform"))
+{
+    const auto hwnd = CreateWindowExW(0, L"STATIC", L"Device change test", WS_OVERLAPPEDWINDOW,
+                                     0, 0, 500, 250, nullptr, nullptr, nullptr, nullptr);
+    REQUIRE(hwnd);
+    win32::WindowHelper helper(hwnd);
+    auto calls = std::make_shared<int>(0);
+    const std::weak_ptr lifetime = calls;
+    helper.set_device_changed([hwnd, calls] {
+        ++*calls;
+        DestroyWindow(hwnd);
+        ++*calls;
+    });
+    CHECK(IsWindow(hwnd));
+    SendMessageW(hwnd, WM_DEVICECHANGE, DBT_DEVNODES_CHANGED, 0);
+    CHECK_FALSE(IsWindow(hwnd));
+    CHECK(*calls == 2);
+    CHECK_FALSE(helper.position());
+    calls.reset();
+    CHECK(lifetime.expired());
+}
+
 TEST_CASE("serial_rejects_non_com_device_paths" * doctest::test_suite("platform"))
 {
     win32::SerialPort port([](IScheduler::Task) {});
@@ -406,6 +428,24 @@ TEST_CASE("asio_serial_reports_purge_failure_and_receive_limit" * doctest::test_
     REQUIRE((events == std::vector{ISerialTransport::Event::Error}));
     REQUIRE(!port.is_open());
     REQUIRE(port.read_available().empty());
+}
+
+TEST_CASE("serial_close_retires_a_pending_pipe_write" * doctest::test_suite("platform"))
+{
+    Queue queue;
+    PipePair pipe(6);
+    std::vector<ISerialTransport::Event> events;
+    win32::SerialPort port([&](IScheduler::Task task) { queue.post(std::move(task)); });
+    port.set_event_handler([&](auto event) { events.push_back(event); });
+    REQUIRE(win32::SerialPortTestAccess::adopt(port, pipe.serial.release(), allow_write));
+    const Bytes frame(2 * 1024 * 1024, 'A');
+    REQUIRE(port.write(frame, 1) == static_cast<std::ptrdiff_t>(frame.size()));
+    REQUIRE(pipe.receive(1) == "A");
+    port.close();
+    queue.take()();
+    CHECK_FALSE(port.is_open());
+    CHECK(port.read_available().empty());
+    CHECK(events == std::vector{ISerialTransport::Event::Closed});
 }
 
 TEST_CASE("asio_scheduler_cancels_future_wait_and_clamps_delay" * doctest::test_suite("platform"))

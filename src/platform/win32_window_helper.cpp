@@ -117,7 +117,8 @@ WindowHelper::~WindowHelper()
 {
     if (devices_)
         UnregisterDeviceNotification(devices_);
-    RemoveWindowSubclass(window_, window_proc, SubclassId);
+    if (window_)
+        RemoveWindowSubclass(window_, window_proc, SubclassId);
 }
 
 void WindowHelper::set_device_changed(std::function<void()> callback)
@@ -177,6 +178,13 @@ LRESULT CALLBACK WindowHelper::window_proc(HWND window, UINT msg, WPARAM wp, LPA
 {
     auto& helper = *reinterpret_cast<WindowHelper*>(data);
     switch (msg) {
+    case WM_NCDESTROY:
+        if (const auto devices = std::exchange(helper.devices_, nullptr))
+            UnregisterDeviceNotification(devices);
+        RemoveWindowSubclass(window, window_proc, SubclassId);
+        helper.window_ = nullptr;
+        helper.devices_changed_ = {};
+        break;
     case WM_DPICHANGED:
         helper.dpi_ = HIWORD(wp);
         break;
@@ -199,9 +207,10 @@ LRESULT CALLBACK WindowHelper::window_proc(HWND window, UINT msg, WPARAM wp, LPA
             return 0;
         break;
     case WM_DEVICECHANGE:
-        if ((wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE || wp == DBT_DEVNODES_CHANGED)
-            && helper.devices_changed_)
-            helper.devices_changed_();
+        if (wp == DBT_DEVICEARRIVAL || wp == DBT_DEVICEREMOVECOMPLETE || wp == DBT_DEVNODES_CHANGED) {
+            if (const auto callback = helper.devices_changed_)
+                callback();
+        }
         break;
     default:
         break;

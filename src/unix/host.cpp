@@ -1,7 +1,9 @@
 #include "window.hpp"
 #include "serial.hpp"
 #include "app/bridge_state.hpp"
+#include <glaze/json/json_ptr.hpp>
 #include <glaze/json/read.hpp>
+#include <charconv>
 #include <chrono>
 #include <map>
 #include <cstdio>
@@ -43,6 +45,7 @@ static Scheduler scheduler;
 static std::shared_ptr<Serial> serial;
 static std::unique_ptr<TtsController> controller;
 static bool ready, smoke, systemDark;
+static IScheduler::Ticket startup_watchdog;
 static std::string warning;
 static auto offset = duration_cast<milliseconds>(system_clock::now().time_since_epoch()).count() - scheduler.now_ms();
 
@@ -51,7 +54,7 @@ static std::string snapshot()
     auto state = controller->snapshot();
     auto theme = state.preferences.theme;
     bool dark = theme == Theme::Dark || (theme == Theme::System && systemDark);
-    return serialize_state(state, dark, false, false, offset, warning).str;
+    return serialize_state(state, dark, smoke, false, offset, warning).str;
 }
 
 static std::string frames() { return serialize_frames(controller->frame_log()).str; }
@@ -95,7 +98,10 @@ void init(int argc, char** argv)
         }, [](bool bluetooth) { return Serial::enumerate(bluetooth); });
     controller->refresh_ports();
     if (prefs.always_on_top) action("pin", "1");
-    if (smoke) scheduler.schedule_after(30000, [] { std::exit(2); });
+    startup_watchdog = scheduler.schedule_after(20000, [] {
+        std::fputs("WebView UI startup timed out\n", stderr);
+        std::exit(smoke ? 2 : EXIT_FAILURE);
+    });
 }
 
 void tick()
@@ -122,6 +128,7 @@ static bool call(const Request& r)
     auto& m = r.method;
     auto prefs = c.snapshot().preferences;
     if (m == "ui_ready") {
+        scheduler.cancel(startup_watchdog);
         ready = true;
         push();
         if (smoke) std::exit(0);
@@ -160,6 +167,7 @@ static bool call(const Request& r)
             prefs.always_on_top = r.value;
             action("pin", r.value ? "1" : "0");
         } else if (m == "set_theme") {
+            if (r.text != "light" && r.text != "dark" && r.text != "system") return false;
             prefs.theme = r.text == "dark" ? Theme::Dark : r.text == "system" ? Theme::System : Theme::Light;
         } else if (m == "set_remember_preferred_port") prefs.remember_preferred_port = r.value;
         else if (m == "remove_quick_phrase") {
@@ -174,8 +182,16 @@ static bool call(const Request& r)
 void message(std::string json)
 {
     Request r{};
-    if (glz::read_json(r, json)) {
+    constexpr auto options = glz::opts_validate{glz::opts{.error_on_missing_keys = true}};
+    if (glz::read<options>(r, json)) {
         if (smoke) std::fprintf(stderr, "Malformed RPC: %s\n", json.c_str());
+        if (auto id = glz::get_view_json<"/id">(json)) {
+            const auto end = id->data() + id->size();
+            int value;
+            const auto [ptr, ec] = std::from_chars(id->data(), end, value);
+            if (ec == std::errc{} && ptr == end)
+                eval("window.ydiReject(" + std::to_string(value) + ",\"Malformed RPC request\")");
+        }
         return;
     }
     if (smoke) std::fprintf(stderr, "RPC %s\n", r.method.c_str());

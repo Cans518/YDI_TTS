@@ -20,7 +20,8 @@ const sendLabel = computed(() => props.sending && props.state.send_label === '�
 <template>
   <div class="composer min-w-0">
     <div class="text-well min-w-0" :class="{ invalid }">
-      <input id="text" ref="input" type="text" :value="text" aria-label="播报文本" :aria-invalid="invalid"
+      <!-- Leave one excess code unit so native validation can report an oversized paste. -->
+      <input id="text" ref="input" type="text" :value="text" maxlength="8193" aria-label="播报文本" :aria-invalid="invalid"
         placeholder="输入要播报的内容，按 Enter 快捷发送…" @input="emit('edit', $event.target.value)"
         @compositionstart="emit('compose', true)" @compositionend="emit('compose', false, $event.target.value)"
         @contextmenu.stop.prevent="open = true" />

@@ -1,6 +1,17 @@
 #import <Cocoa/Cocoa.h>
 #import <WebKit/WebKit.h>
 #include "window.hpp"
+#include <cstdio>
+#include <cstdlib>
+
+static void load_failed(NSError* error)
+{
+    if ([error.domain isEqualToString:NSURLErrorDomain] && error.code == NSURLErrorCancelled)
+        return;
+    const auto detail = error.localizedDescription.UTF8String;
+    std::fprintf(stderr, "WebView load failed: %s\n", detail ? detail : "unknown error");
+    std::exit(EXIT_FAILURE);
+}
 
 @interface Window : NSWindow
 @end
@@ -24,7 +35,16 @@
 - (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
 {
     if (message.frameInfo.mainFrame && [message.body isKindOfClass:NSString.class])
-        desktop::message([(NSString*)message.body UTF8String]);
+        if (const auto json = [(NSString*)message.body UTF8String])
+            desktop::message(json);
+}
+- (void)webView:(WKWebView*)webView didFailNavigation:(WKNavigation*)navigation withError:(NSError*)error
+{
+    load_failed(error);
+}
+- (void)webView:(WKWebView*)webView didFailProvisionalNavigation:(WKNavigation*)navigation withError:(NSError*)error
+{
+    load_failed(error);
 }
 @end
 

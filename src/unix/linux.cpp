@@ -1,10 +1,21 @@
 #include "window.hpp"
 #include <webkit2/webkit2.h>
+#include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 
 static GtkWindow* win;
 static WebKitWebView* view;
 static std::string entry;
+
+static gboolean load_failed(WebKitWebView*, WebKitLoadEvent, gchar* uri, GError* error, gpointer)
+{
+    if (g_error_matches(error, WEBKIT_NETWORK_ERROR, WEBKIT_NETWORK_ERROR_CANCELLED) ||
+        g_error_matches(error, WEBKIT_POLICY_ERROR, WEBKIT_POLICY_ERROR_FRAME_LOAD_INTERRUPTED_BY_POLICY_CHANGE))
+        return TRUE;
+    std::fprintf(stderr, "WebView load failed for %s: %s\n", uri, error->message);
+    std::exit(EXIT_FAILURE);
+}
 
 static gboolean restrict_navigation(WebKitWebView*, WebKitPolicyDecision* decision,
                                     WebKitPolicyDecisionType type, gpointer)
@@ -41,6 +52,7 @@ void desktop::action(const std::string& m, const std::string& text)
 static void receive(WebKitUserContentManager*, WebKitJavascriptResult* result, gpointer)
 {
     auto json = jsc_value_to_string(webkit_javascript_result_get_js_value(result));
+    if (!json) return;
     desktop::message(json);
     g_free(json);
 }
@@ -61,9 +73,13 @@ int main(int argc, char** argv)
     desktop::init(argc, argv);
     auto path = std::filesystem::canonical("/proc/self/exe").parent_path() / "ui/index.html";
     auto uri = g_filename_to_uri(path.c_str(), nullptr, nullptr);
-    if (!uri) return 1;
+    if (!uri) {
+        std::fputs("Could not resolve the WebView entry URI\n", stderr);
+        return EXIT_FAILURE;
+    }
     entry = uri;
     g_signal_connect(view, "decide-policy", G_CALLBACK(restrict_navigation), nullptr);
+    g_signal_connect(view, "load-failed", G_CALLBACK(load_failed), nullptr);
     webkit_web_view_load_uri(view, uri);
     g_free(uri);
     gtk_widget_show_all(GTK_WIDGET(win));

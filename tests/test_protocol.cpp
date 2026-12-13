@@ -51,6 +51,22 @@ TEST_CASE("cp936_rejects_invalid_input_and_retains_over_limit_count" * doctest::
     REQUIRE(encode_text(Bytes(501, 'x')).bytes.size() == 501);
 }
 
+TEST_CASE("oversized input is bounded before GBK conversion" * doctest::test_suite("protocol"))
+{
+    const auto cjk = encode_text(std::u16string(1000, u'中'));
+    REQUIRE(cjk.error == TextError::TooLong);
+    CHECK(cjk.bytes.size() == 2000);
+    const auto boundary = encode_text(std::u16string(8192, u'中'));
+    REQUIRE(boundary.error == TextError::TooLong);
+    CHECK(boundary.bytes.size() == 16384);
+    for (const auto& result : {encode_text(std::u16string(8193, u' ')),
+                               encode_text(Bytes(8193, 'x')),
+                               encode_text(Bytes(32769, '\xff'))}) {
+        CHECK(result.error == TextError::TooLong);
+        CHECK(result.bytes.empty());
+    }
+}
+
 TEST_CASE("parameter_commands_and_labels" * doctest::test_suite("protocol"))
 {
     constexpr std::array voices{"[m3]", "[m51]", "[m52]", "[m53]", "[m54]", "[m55]", "[m56]", "[m57]"};

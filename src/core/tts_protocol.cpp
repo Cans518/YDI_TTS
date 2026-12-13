@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <limits>
 #include <ranges>
 #include <utility>
 
@@ -18,6 +17,9 @@
 
 namespace ydi {
 namespace {
+
+constexpr std::size_t Utf8InputLimit = 32 * 1024;
+constexpr std::size_t Utf16InputLimit = 8192;
 
 bool whitespace(char16_t code)
 {
@@ -49,8 +51,8 @@ EncodedText encode_text(std::string_view utf8)
     if (utf8.empty())
         return {{}, TextError::Empty};
 
-    if (utf8.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-        return {{}, TextError::Unsupported};
+    if (utf8.size() > Utf8InputLimit)
+        return {{}, TextError::TooLong};
     try {
         return encode_text(utf8::utf8to16(utf8));
     } catch (const utf8::exception&) {
@@ -60,6 +62,8 @@ EncodedText encode_text(std::string_view utf8)
 
 EncodedText encode_text(std::u16string_view utf16)
 {
+    if (utf16.size() > Utf16InputLimit)
+        return {{}, TextError::TooLong};
     if (std::ranges::all_of(utf16, whitespace))
         return {{}, TextError::Empty};
 
@@ -70,8 +74,6 @@ EncodedText encode_text(std::u16string_view utf16)
     }
 
 #ifdef _WIN32
-    if (utf16.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
-        return {{}, TextError::Unsupported};
     const std::wstring wide(utf16.begin(), utf16.end());
     const auto size = static_cast<int>(wide.size());
 

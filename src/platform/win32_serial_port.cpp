@@ -85,6 +85,8 @@ struct SerialPort::Connection {
         try {
             asio::post(strand, [this] {
                 stopping = true;
+                if (port.is_open())
+                    CancelIoEx(port.native_handle(), nullptr);
                 asio::error_code error;
                 port.close(error);
                 work.reset();

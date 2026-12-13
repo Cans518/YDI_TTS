@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
+import { computed, nextTick, onErrorCaptured, onMounted, onUnmounted, ref, useTemplateRef, watch } from 'vue'
 import { TooltipProvider } from 'reka-ui'
 import { useBridge, voiceName } from './composables/useBridge.js'
 import ActionBar from './components/ActionBar.vue'
@@ -73,11 +73,6 @@ function compose(active, value) {
 }
 
 function command(method, ...args) {
-  if (method === 'start_window_drag') {
-    // Start the native drag while the left button is still down.
-    rpc.start_window_drag().catch(console.error)
-    return
-  }
   if (method === 'refresh_ports') refreshCount.value++
   return call(method, ...args)
 }
@@ -103,6 +98,17 @@ function openFrames() {
   drawer.value = 'frames'
   return bridge.run(async () => { frames.value = await rpc.get_frame_log() })
 }
+
+const clearFramesError = new Error('Could not clear the frame log')
+async function frameCommand(method, ...args) {
+  const result = await call(method, ...args)
+  if (method === 'clear_frame_log' && result === false) throw clearFramesError
+  return result
+}
+onErrorCaptured(error => {
+  // The bridge has already reported the failure. Abort the drawer's success feedback.
+  if (error === clearFramesError) return false
+})
 
 function closeDrawer() {
   drawerClosing.value = true
@@ -200,7 +206,7 @@ onUnmounted(() => document.removeEventListener('keydown', onKey))
     <template v-if="state">
       <SoundDrawer v-model:open="soundOpen" :state="state" @apply="applySound"
         @restore="restoreDrawerFocus" />
-      <FrameDrawer v-model:open="frameOpen" :frames="frames" :offset="state.clock_offset_ms" :call="call"
+      <FrameDrawer v-model:open="frameOpen" :frames="frames" :offset="state.clock_offset_ms" :call="frameCommand"
         @restore="restoreDrawerFocus" />
     </template>
     <p v-if="startupError.value" class="startup-error" role="alert">{{ startupError.value }}</p>
