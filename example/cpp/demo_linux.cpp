@@ -31,6 +31,14 @@ std::int64_t monotonic_ns()
     return static_cast<std::int64_t>(now.tv_sec) * ns_per_second + now.tv_nsec;
 }
 
+int remaining_ms(std::int64_t deadline)
+{
+    const auto remaining = deadline - monotonic_ns();
+    if (remaining <= 0)
+        throw std::runtime_error("Serial request timed out.");
+    return static_cast<int>((remaining + ns_per_ms - 1) / ns_per_ms);
+}
+
 class SerialPort {
 public:
     explicit SerialPort(const char* name) : fd_(open(name, O_RDWR | O_NOCTTY | O_NONBLOCK))
@@ -64,40 +72,16 @@ public:
             system_error("tcflush");
 
         const auto deadline = monotonic_ns() + timeout_ms * ns_per_ms;
-        for (std::size_t sent = 0; sent < frame.size();) {
-            const auto written = write(fd_, frame.data() + sent, frame.size() - sent);
-            if (written == -1) {
-                if (errno == EINTR)
-                    continue;
-                system_error("write");
-            }
-            if (written == 0)
-                throw std::runtime_error("Serial write made no progress.");
-            sent += static_cast<std::size_t>(written);
-        }
+        write_all(frame, deadline);
 
         ydi::ResponseParser parser(expected);
         ydi::Bytes chunk(64);
         while (parser.reply() == ydi::Reply::Pending) {
-            const auto remaining = deadline - monotonic_ns();
-            if (remaining <= 0)
-                throw std::runtime_error("Serial request timed out.");
-            pollfd input{fd_, POLLIN, 0};
-            const auto wait_ms = static_cast<int>((remaining + ns_per_ms - 1) / ns_per_ms);
-            if (poll(&input, 1, wait_ms) == -1) {
-                if (errno == EINTR)
-                    continue;
-                system_error("poll");
-            }
-            if (input.revents & (POLLERR | POLLHUP | POLLNVAL))
-                throw std::runtime_error("Serial port disconnected or unavailable.");
-            if (!(input.revents & POLLIN))
-                continue;
-
+            wait_ready(POLLIN, deadline);
             chunk.resize(64);
             const auto received = read(fd_, chunk.data(), chunk.size());
             if (received == -1) {
-                if (errno == EINTR)
+                if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
                     continue;
                 system_error("read");
             }
@@ -113,12 +97,44 @@ public:
     }
 
 private:
+    void wait_ready(short events, std::int64_t deadline)
+    {
+        for (;;) {
+            pollfd pfd{fd_, events, 0};
+            if (poll(&pfd, 1, remaining_ms(deadline)) == -1) {
+                if (errno == EINTR)
+                    continue;
+                system_error("poll");
+            }
+            if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL))
+                throw std::runtime_error("Serial port disconnected or unavailable.");
+            if (pfd.revents & events)
+                return;
+        }
+    }
+
+    void write_all(const ydi::Bytes& frame, std::int64_t deadline)
+    {
+        for (std::size_t sent = 0; sent < frame.size();) {
+            remaining_ms(deadline);
+            const auto written = write(fd_, frame.data() + sent, frame.size() - sent);
+            if (written == -1) {
+                if (errno == EINTR)
+                    continue;
+                if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                    wait_ready(POLLOUT, deadline);
+                    continue;
+                }
+                system_error("write");
+            }
+            if (written == 0)
+                throw std::runtime_error("Serial write made no progress.");
+            sent += static_cast<std::size_t>(written);
+        }
+    }
+
     void configure()
     {
-        const int flags = fcntl(fd_, F_GETFL);
-        if (flags == -1 || fcntl(fd_, F_SETFL, flags & ~O_NONBLOCK) == -1)
-            system_error("fcntl");
-
         termios settings{};
         if (tcgetattr(fd_, &settings) == -1)
             system_error("tcgetattr");

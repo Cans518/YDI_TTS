@@ -1,5 +1,10 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <shellapi.h>
+
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32.lib")
+#endif
 
 #include "ydi_tts_protocol.h"
 
@@ -17,18 +22,24 @@ static int windows_error(const char *operation)
     return 0;
 }
 
-static int open_port(SerialPort *port, const char *name)
+static int open_port(SerialPort *port, const wchar_t *name)
 {
-    char path[MAX_PATH];
-    const char *prefix = strncmp(name, "\\\\.\\", 4) == 0 ? "" : "\\\\.\\";
-    const int length = snprintf(path, sizeof path, "%s%s", prefix, name);
-    if (length < 0 || (size_t)length >= sizeof path) {
-        fputs("Serial port name is too long.\n", stderr);
-        return 0;
+    wchar_t path[MAX_PATH];
+    const wchar_t prefix[] = L"\\\\.\\";
+    const size_t prefix_length = sizeof prefix / sizeof prefix[0] - 1;
+    if (wcsncmp(name, prefix, prefix_length) != 0) {
+        const size_t length = wcslen(name);
+        if (prefix_length + length >= MAX_PATH) {
+            fputs("Serial port name is too long.\n", stderr);
+            return 0;
+        }
+        wmemcpy(path, prefix, prefix_length);
+        wmemcpy(path + prefix_length, name, length + 1);
+        name = path;
     }
-    port->handle = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
+    port->handle = CreateFileW(name, GENERIC_READ | GENERIC_WRITE, 0, NULL, OPEN_EXISTING, 0, NULL);
     if (port->handle == INVALID_HANDLE_VALUE)
-        return windows_error("CreateFileA");
+        return windows_error("CreateFileW");
 
     DCB settings = {0};
     settings.DCBlength = sizeof settings;
@@ -108,25 +119,15 @@ static int request(SerialPort *port, const uint8_t *frame, size_t size,
     return 1;
 }
 
-static size_t encode_text(const char *text, uint8_t *gbk)
+static size_t encode_text(const wchar_t *text, uint8_t *gbk)
 {
     /* An encodable GBK string within the byte limit needs at most 500 UTF-16 units. */
-    wchar_t wide[YDI_MAX_TEXT_BYTES + 1];
-    int length = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, text, -1, NULL, 0);
-    UINT code_page = CP_UTF8;
-    DWORD flags = MB_ERR_INVALID_CHARS;
-    if (length == 0) {
-        code_page = CP_ACP;
-        flags = 0;
-        length = MultiByteToWideChar(code_page, flags, text, -1, NULL, 0);
-    }
-    if (length <= 1 || length > YDI_MAX_TEXT_BYTES + 1 ||
-        !MultiByteToWideChar(code_page, flags, text, -1, wide, length) ||
-        wide[wcsspn(wide, L" \t\r\n\v\f\u3000")] == L'\0')
+    const size_t length = wcslen(text);
+    if (length > YDI_MAX_TEXT_BYTES || wcsspn(text, L" \t\r\n\v\f\u3000") == length)
         return 0;
 
     BOOL used_default_char = FALSE;
-    const int size = WideCharToMultiByte(936, WC_NO_BEST_FIT_CHARS, wide, length - 1,
+    const int size = WideCharToMultiByte(936, WC_NO_BEST_FIT_CHARS, text, (int)length,
                                         (char *)gbk, YDI_MAX_TEXT_BYTES, NULL, &used_default_char);
     return used_default_char ? 0 : (size_t)size;
 }
@@ -165,11 +166,11 @@ static int run_demo(SerialPort *port, const uint8_t *text, size_t text_size)
     return 1;
 }
 
-int main(int argc, char **argv)
+static int run_command(int argc, wchar_t **argv)
 {
-    const int help = argc == 2 && (strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0);
+    const int help = argc == 2 && (wcscmp(argv[1], L"-h") == 0 || wcscmp(argv[1], L"--help") == 0);
     if (help || argc < 2 || argc > 3) {
-        fprintf(help ? stdout : stderr, "Usage: %s <port> [text]\n", argv[0]);
+        fputs("Usage: <program> <port> [text]\n", help ? stdout : stderr);
         return help ? 0 : 1;
     }
 
@@ -186,9 +187,22 @@ int main(int argc, char **argv)
     }
 
     SerialPort port = {INVALID_HANDLE_VALUE, 0};
-    printf("Opening %s at 115200 / 8N1...\n", argv[1]);
+    puts("Opening serial port at 115200 / 8N1...");
     const int success = open_port(&port, argv[1]) && run_demo(&port, text, text_size);
     if (port.handle != INVALID_HANDLE_VALUE)
         CloseHandle(port.handle);
     return success ? 0 : 1;
+}
+
+int main(void)
+{
+    int argc;
+    wchar_t **argv = CommandLineToArgvW(GetCommandLineW(), &argc);
+    if (!argv) {
+        windows_error("CommandLineToArgvW");
+        return 1;
+    }
+    const int result = run_command(argc, argv);
+    LocalFree(argv);
+    return result;
 }

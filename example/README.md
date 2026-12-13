@@ -68,8 +68,8 @@ cl /nologo /TP /std:c++17 /EHsc /utf-8 /W4 /WX cpp\demo_windows.cpp /Fo:ydi-cpp-
 也可用 MinGW 编译。
 
 ```bat
-gcc -std=c99 -Wall -Wextra -Werror c\demo_windows.c -o ydi-c-windows.exe
-g++ -std=c++17 -Wall -Wextra -Werror cpp\demo_windows.cpp -o ydi-cpp-windows.exe
+gcc -std=c99 -Wall -Wextra -Werror c\demo_windows.c -o ydi-c-windows.exe -lshell32
+g++ -std=c++17 -Wall -Wextra -Werror cpp\demo_windows.cpp -o ydi-cpp-windows.exe -lshell32
 ```
 
 将端口名换成实际串口。示例接受 `COM3`、`COM12` 和 `\\.\COM12` 这样的写法。

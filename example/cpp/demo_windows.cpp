@@ -1,10 +1,16 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#include <shellapi.h>
+
+#ifdef _MSC_VER
+#pragma comment(lib, "shell32.lib")
+#endif
 
 #include "ydi_tts_protocol.hpp"
 
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string_view>
 #include <system_error>
@@ -18,14 +24,14 @@ namespace {
 
 class SerialPort {
 public:
-    explicit SerialPort(std::string name)
+    explicit SerialPort(std::wstring name)
     {
-        if (name.compare(0, 4, "\\\\.\\") != 0)
-            name.insert(0, "\\\\.\\");
-        handle_ = CreateFileA(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+        if (name.compare(0, 4, L"\\\\.\\") != 0)
+            name.insert(0, L"\\\\.\\");
+        handle_ = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
                               OPEN_EXISTING, 0, nullptr);
         if (handle_ == INVALID_HANDLE_VALUE)
-            windows_error("CreateFileA");
+            windows_error("CreateFileW");
         try {
             configure();
         } catch (...) {
@@ -118,26 +124,16 @@ private:
     ULONGLONG next_write_ = 0;
 };
 
-ydi::Bytes encode_text(const char* text)
+ydi::Bytes encode_text(std::wstring_view text)
 {
     // An encodable GBK string within the byte limit needs at most 500 UTF-16 units.
-    wchar_t wide[ydi::max_text_bytes + 1];
-    UINT code_page = CP_UTF8;
-    DWORD flags = MB_ERR_INVALID_CHARS;
-    int length = MultiByteToWideChar(code_page, flags, text, -1, nullptr, 0);
-    if (length == 0) {
-        code_page = CP_ACP;
-        flags = 0;
-        length = MultiByteToWideChar(code_page, flags, text, -1, nullptr, 0);
-    }
-    if (length <= 1 || length > ydi::max_text_bytes + 1 ||
-        !MultiByteToWideChar(code_page, flags, text, -1, wide, length) ||
-        std::wstring_view(wide).find_first_not_of(L" \t\r\n\v\f\u3000") == std::wstring_view::npos)
+    if (text.size() > static_cast<std::size_t>(ydi::max_text_bytes) ||
+        text.find_first_not_of(L" \t\r\n\v\f\u3000") == std::wstring_view::npos)
         return {};
 
     ydi::Bytes gbk(ydi::max_text_bytes);
     BOOL used_default_char = FALSE;
-    const int size = WideCharToMultiByte(936, WC_NO_BEST_FIT_CHARS, wide, length - 1,
+    const int size = WideCharToMultiByte(936, WC_NO_BEST_FIT_CHARS, text.data(), static_cast<int>(text.size()),
                                         reinterpret_cast<char*>(gbk.data()),
                                         static_cast<int>(gbk.size()), nullptr, &used_default_char);
     if (used_default_char)
@@ -173,15 +169,21 @@ void run_demo(SerialPort& port, const ydi::Bytes& text)
 
 } // namespace
 
-int main(int argc, char** argv)
+int main()
 {
-    const bool help = argc == 2 && (std::string_view(argv[1]) == "-h" || std::string_view(argv[1]) == "--help");
-    if (help || argc < 2 || argc > 3) {
-        (help ? std::cout : std::cerr) << "Usage: " << argv[0] << " <port> [text]\n";
-        return help ? 0 : 1;
-    }
-
     try {
+        int argc;
+        const std::unique_ptr<LPWSTR[], decltype(&LocalFree)> argv(
+            CommandLineToArgvW(GetCommandLineW(), &argc), &LocalFree);
+        if (!argv)
+            windows_error("CommandLineToArgvW");
+        const bool help = argc == 2 &&
+            (std::wstring_view(argv[1]) == L"-h" || std::wstring_view(argv[1]) == L"--help");
+        if (help || argc < 2 || argc > 3) {
+            (help ? std::cout : std::cerr) << "Usage: <program> <port> [text]\n";
+            return help ? 0 : 1;
+        }
+
         // GBK for the built-in Chinese test phrase.
         const auto text = argc == 3 ? encode_text(argv[2]) :
             ydi::Bytes{0xc4, 0xe3, 0xba, 0xc3, 0xa3, 0xac, 0xb3, 0xa4, 0xb7, 0xe7,
@@ -189,7 +191,7 @@ int main(int argc, char** argv)
                        0xca, 0xd4, 0xa1, 0xa3};
         if (text.empty())
             throw std::runtime_error("Text must contain non-blank GBK text within 1..500 bytes.");
-        std::cout << "Opening " << argv[1] << " at 115200 / 8N1...\n";
+        std::cout << "Opening serial port at 115200 / 8N1...\n";
         SerialPort port(argv[1]);
         run_demo(port, text);
         return 0;

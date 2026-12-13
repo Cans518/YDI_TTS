@@ -27,12 +27,6 @@ static int open_port(SerialPort *port, const char *name)
         perror("open");
         return 0;
     }
-    const int flags = fcntl(port->fd, F_GETFL);
-    if (flags == -1 || fcntl(port->fd, F_SETFL, flags & ~O_NONBLOCK) == -1) {
-        perror("fcntl");
-        return 0;
-    }
-
     struct termios settings;
     if (tcgetattr(port->fd, &settings) == -1) {
         perror("tcgetattr");
@@ -80,6 +74,67 @@ static int wait_for_frame_gap(int64_t next_write)
     return 1;
 }
 
+static int remaining_ms(int64_t deadline)
+{
+    const int64_t now = monotonic_ns();
+    if (now < 0)
+        return 0;
+    const int64_t remaining = deadline - now;
+    if (remaining <= 0) {
+        fputs("Serial request timed out.\n", stderr);
+        return 0;
+    }
+    return (int)((remaining + NS_PER_MS - 1) / NS_PER_MS);
+}
+
+static int wait_ready(int fd, short events, int64_t deadline)
+{
+    for (;;) {
+        const int wait_ms = remaining_ms(deadline);
+        if (wait_ms == 0)
+            return 0;
+        struct pollfd pfd = {fd, events, 0};
+        if (poll(&pfd, 1, wait_ms) == -1) {
+            if (errno == EINTR)
+                continue;
+            perror("poll");
+            return 0;
+        }
+        if (pfd.revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            fputs("Serial port disconnected or unavailable.\n", stderr);
+            return 0;
+        }
+        if (pfd.revents & events)
+            return 1;
+    }
+}
+
+static int write_all(int fd, const uint8_t *frame, size_t size, int64_t deadline)
+{
+    for (size_t sent = 0; sent < size;) {
+        if (remaining_ms(deadline) == 0)
+            return 0;
+        const ssize_t written = write(fd, frame + sent, size - sent);
+        if (written == -1) {
+            if (errno == EINTR)
+                continue;
+            if (errno == EAGAIN || errno == EWOULDBLOCK) {
+                if (!wait_ready(fd, POLLOUT, deadline))
+                    return 0;
+                continue;
+            }
+            perror("write");
+            return 0;
+        }
+        if (written == 0) {
+            fputs("Serial write made no progress.\n", stderr);
+            return 0;
+        }
+        sent += (size_t)written;
+    }
+    return 1;
+}
+
 static int request(SerialPort *port, const uint8_t *frame, size_t size,
                    uint32_t timeout_ms, int expect_config, YdiResponseParser *parser)
 {
@@ -94,49 +149,18 @@ static int request(SerialPort *port, const uint8_t *frame, size_t size,
     if (start < 0)
         return 0;
     const int64_t deadline = start + (int64_t)timeout_ms * NS_PER_MS;
-    for (size_t sent = 0; sent < size;) {
-        const ssize_t written = write(port->fd, frame + sent, size - sent);
-        if (written == -1 && errno == EINTR)
-            continue;
-        if (written <= 0) {
-            if (written == -1)
-                perror("write");
-            else
-                fputs("Serial write made no progress.\n", stderr);
-            return 0;
-        }
-        sent += (size_t)written;
-    }
+    if (!write_all(port->fd, frame, size, deadline))
+        return 0;
 
     ydi_response_init(parser, expect_config);
     while (parser->reply == YDI_PENDING) {
-        const int64_t now = monotonic_ns();
-        if (now < 0)
+        if (!wait_ready(port->fd, POLLIN, deadline))
             return 0;
-        const int64_t remaining = deadline - now;
-        if (remaining <= 0) {
-            fputs("Serial request timed out.\n", stderr);
-            return 0;
-        }
-        struct pollfd input = {port->fd, POLLIN, 0};
-        const int ready = poll(&input, 1, (int)((remaining + NS_PER_MS - 1) / NS_PER_MS));
-        if (ready == -1) {
-            if (errno == EINTR)
-                continue;
-            perror("poll");
-            return 0;
-        }
-        if (input.revents & (POLLERR | POLLHUP | POLLNVAL)) {
-            fputs("Serial port disconnected or unavailable.\n", stderr);
-            return 0;
-        }
-        if (!(input.revents & POLLIN))
-            continue;
 
         uint8_t chunk[64];
         const ssize_t received = read(port->fd, chunk, sizeof chunk);
         if (received == -1) {
-            if (errno == EINTR)
+            if (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)
                 continue;
             perror("read");
             return 0;
