@@ -12,6 +12,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#else
+#include <iconv.h>
 #endif
 
 namespace ydi {
@@ -47,7 +49,6 @@ EncodedText encode_text(std::string_view utf8)
     if (utf8.empty())
         return {{}, TextError::Empty};
 
-#ifdef _WIN32
     if (utf8.size() > static_cast<std::size_t>(std::numeric_limits<int>::max()))
         return {{}, TextError::Unsupported};
     try {
@@ -55,10 +56,6 @@ EncodedText encode_text(std::string_view utf8)
     } catch (const utf8::exception&) {
         return {{}, TextError::Unsupported};
     }
-#else
-    // CP936 conversion is supplied by Windows for the supported build.
-    return {{}, TextError::Unsupported};
-#endif
 }
 
 EncodedText encode_text(std::u16string_view utf16)
@@ -67,7 +64,6 @@ EncodedText encode_text(std::u16string_view utf16)
         return {{}, TextError::Empty};
 
     try {
-        // CP936 conversion below uses Win32. Validate the UTF-16 input before passing it to the code page.
         static_cast<void>(utf8::utf16to8(utf16));
     } catch (const utf8::exception&) {
         return {{}, TextError::Unsupported};
@@ -91,11 +87,23 @@ EncodedText encode_text(std::u16string_view utf16)
                                             length, nullptr, &substituted);
     if (written != length || substituted)
         return {{}, TextError::Unsupported};
+#else
+    auto input = utf8::utf16to8(utf16);
+    auto converter = iconv_open("GBK", "UTF-8");
+    if (converter == (iconv_t)-1)
+        return {{}, TextError::Unsupported};
+    Bytes bytes(input.size() * 2, '\0');
+    auto src = input.data();
+    auto dst = bytes.data();
+    auto remaining = input.size(), space = bytes.size();
+    auto result = iconv(converter, &src, &remaining, &dst, &space);
+    iconv_close(converter);
+    if (result != 0 || remaining)
+        return {{}, TextError::Unsupported};
+    bytes.resize(bytes.size() - space);
+#endif
     const auto error = bytes.size() > MaxTextBytes ? TextError::TooLong : TextError::None;
     return {std::move(bytes), error};
-#else
-    return {{}, TextError::Unsupported};
-#endif
 }
 
 Bytes text_frame(ByteView payload)

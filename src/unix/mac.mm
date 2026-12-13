@@ -1,0 +1,63 @@
+#import <Cocoa/Cocoa.h>
+#import <WebKit/WebKit.h>
+#include "window.hpp"
+
+@interface Window : NSWindow
+@end
+@implementation Window
+- (BOOL)canBecomeKeyWindow { return YES; }
+@end
+
+@interface Handler : NSObject <WKScriptMessageHandler>
+@end
+@implementation Handler
+- (void)userContentController:(WKUserContentController*)controller didReceiveScriptMessage:(WKScriptMessage*)message
+{
+    if (message.frameInfo.mainFrame && [message.body isKindOfClass:NSString.class])
+        desktop::message([(NSString*)message.body UTF8String]);
+}
+@end
+
+static Window* win;
+static WKWebView* view;
+void desktop::eval(const std::string& js)
+{
+    [view evaluateJavaScript:[NSString stringWithUTF8String:js.c_str()] completionHandler:nil];
+}
+void desktop::action(const std::string& m, const std::string& text)
+{
+    NSString* value = [NSString stringWithUTF8String:text.c_str()];
+    if (m == "pin") win.level = text == "1" ? NSFloatingWindowLevel : NSNormalWindowLevel;
+    if (m == "copy") {
+        [NSPasteboard.generalPasteboard clearContents];
+        [NSPasteboard.generalPasteboard setString:value forType:NSPasteboardTypeString];
+    }
+    if (m == "open_external_url") [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:value]];
+    if (m == "minimize_window") [win miniaturize:nil];
+    if (m == "close_app") [NSApp terminate:nil];
+    if (m == "start_window_drag" && NSApp.currentEvent.type == NSEventTypeLeftMouseDown)
+        [win performWindowDragWithEvent:NSApp.currentEvent];
+}
+int main(int argc, char** argv)
+{
+    @autoreleasepool {
+        [NSApplication sharedApplication];
+        [NSApp setActivationPolicy:NSApplicationActivationPolicyRegular];
+        auto frame = NSMakeRect(0, 0, 560, 274);
+        win = [[Window alloc] initWithContentRect:frame styleMask:NSWindowStyleMaskBorderless
+            backing:NSBackingStoreBuffered defer:NO];
+        auto config = [WKWebViewConfiguration new];
+        [config.userContentController addScriptMessageHandler:[Handler new] name:@"ydi"];
+        view = [[WKWebView alloc] initWithFrame:frame configuration:config];
+        win.contentView = view;
+        win.title = @"长风 TTS";
+        [win center];
+        desktop::init(argc, argv);
+        auto dir = [NSBundle.mainBundle.resourceURL URLByAppendingPathComponent:@"ui"];
+        [view loadFileURL:[dir URLByAppendingPathComponent:@"index.html"] allowingReadAccessToURL:dir];
+        [win makeKeyAndOrderFront:nil];
+        [NSApp activateIgnoringOtherApps:YES];
+        [NSTimer scheduledTimerWithTimeInterval:0.01 repeats:YES block:^(NSTimer*) { desktop::tick(); }];
+        [NSApp run];
+    }
+}

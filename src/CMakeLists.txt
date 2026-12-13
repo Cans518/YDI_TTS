@@ -34,7 +34,13 @@ if(WIN32 AND (YDI_BUILD_APP OR YDI_BUILD_TESTING))
     ydi_configure_target(ydi_win32)
 endif()
 
-if(YDI_BUILD_APP)
+if(UNIX)
+    find_package(Iconv REQUIRED)
+    target_link_libraries(ydi_core PRIVATE Iconv::Iconv)
+endif()
+if(YDI_BUILD_APP AND UNIX)
+    add_subdirectory(unix)
+elseif(YDI_BUILD_APP)
     add_library(ydi_app OBJECT
         app/bridge_state.cpp
         app/saucer_host.cpp

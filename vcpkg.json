@@ -1,6 +1,6 @@
 {
   "name": "ydi-tts",
-  "version-semver": "2.0.0-saucer.1",
+  "version-semver": "2.0.0-saucer.2",
   "builtin-baseline": "a883d1219da1209e38c5bec577673ae309788a89",
   "dependencies": [
     "glaze",
